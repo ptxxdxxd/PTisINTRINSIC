@@ -166,7 +166,7 @@ export interface Summary {
   readonly totalCurvature: number;
   readonly gaussBonnetTarget: number;
   readonly gaussBonnetResidual: number;
-  /** Edges of the generated mesh that are not Delaunay, and flips performed (0 for 'input'). */
+  /** Edges of the given mesh that are not Delaunay, and flips performed (0 for 'input'). */
   readonly nonDelaunayInput: number;
   readonly flips: number;
   /** On the triangulation computed on. */
@@ -175,8 +175,9 @@ export interface Summary {
   /** Largest and root-mean-square |gaussian − exact| over the vertices where both exist. */
   readonly maxCurvatureError: number;
   readonly rmsCurvatureError: number;
-  /** Cone only: the apex defect computed and prescribed. */
+  /** Whether there is an exact curvature to compare with; false for a mesh from a file. */
   readonly exactKnown: boolean;
+  /** Cone only: the apex defect computed and prescribed. */
   readonly apex: { readonly computed: number; readonly exact: number } | null;
   /** Wall-clock milliseconds of each stage, as measured in this run. */
   readonly timings: {

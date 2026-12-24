@@ -370,8 +370,7 @@ export function SpectrumPanel(props: {
       <p className="note" data-testid="spectrum-summary">
         {spectrum.complete ? 'All' : 'The lowest'} {spectrum.values.length} eigenvalues in{' '}
         {formatMilliseconds(spectrum.milliseconds)}. The first is {formatNumber(spectrum.values[0])}{' '}
-        (constants); the next three are{' '}
-        {[1, 2, 3].map((k) => formatNumber(spectrum.values[k])).join(', ')}.
+        (constants); then come {Array.from(spectrum.values.slice(1, 4), formatNumber).join(', ')}.
       </p>
       {props.showMode && (
         <Slider

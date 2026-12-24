@@ -190,6 +190,22 @@ test('an OBJ file opens, and a bad one says what is wrong and leaves the page wo
   expect(problems).toEqual([]);
 });
 
+test('a mesh with fewer vertices than the mode being shown', async ({ page }) => {
+  const problems = await open(page);
+  await fieldSelect(page).selectOption('eigen');
+  await expect(status(page)).toHaveText('Ready', { timeout: 60_000 });
+  await page.getByRole('slider', { name: 'Mode shown' }).fill('15');
+  await page.getByLabel('OBJ file', { exact: true }).setInputFiles({
+    name: 'triangle.obj',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'),
+  });
+  await expect(page.getByTestId('counts')).toHaveText('3 / 3 / 1');
+  await expect(page.getByTestId('spectrum-summary')).toContainText('All 3 eigenvalues in');
+  await expect(canvas(page)).toHaveAttribute('data-defined', '3');
+  expect(problems).toEqual([]);
+});
+
 test('a slow computation can be stopped, or abandoned for another surface', async ({ page }) => {
   test.setTimeout(120_000);
   const problems = await open(page);

@@ -85,6 +85,7 @@ export function useComputation(field: FieldId) {
       .then(
         (data) => {
           setSpectrum({ built: target, data });
+          setProblem(null);
           setSpectrumBusy(false);
         },
         (error: unknown) => {

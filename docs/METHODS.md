@@ -94,9 +94,10 @@ The dense solver handles the projected problem.
 Lanczos can also miss a copy of a repeated eigenvalue, and every residual would still be small.
 The count is therefore checked by another route. By Sylvester's law of inertia, the number of
 negative pivots in the LDLᵀ factorization of L − μM is the number of eigenvalues below μ. The
-factorization has no pivoting for stability, which is acceptable for a count at a μ that is not
-an eigenvalue of a leading block, and it stops with an error at a pivot of zero. If the count is
-higher than the number found, the iteration continues. On random spectra with clusters of up to
+factorization does not pivot, so a pivot near zero could spoil the count, and a pivot of zero is
+an error. That is acceptable here because the count is only compared with the number found by an
+unrelated method: a wrong count shows up as a disagreement. While the two disagree, the iteration
+continues, and in the end it fails. On random spectra with clusters of up to
 40 equal eigenvalues this check fires often; the tests include cases where it does.
 
 The sizes at which this pays off, and its agreement with ARPACK, are in

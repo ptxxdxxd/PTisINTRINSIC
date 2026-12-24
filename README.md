@@ -83,6 +83,7 @@ Measured by `npm run report`, which writes [docs/results.md](docs/results.md) an
   with three faces, no faces turned against each other, no vertex without a face. Anything else is
   refused with the first problem named, not repaired. Faces with more than three corners are cut
   into triangles from their first corner.
+- Distance needs a mesh in one piece. A model in several parts gets the other results.
 - An open surface gets a free (Neumann) boundary. There is no other choice.
 - Edge lengths must stay well inside the range of doubles, because the triangle formulas multiply
   four of them. Lengths outside that range are rejected.

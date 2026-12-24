@@ -24,11 +24,13 @@ export function App() {
   const [contours, setContours] = useState(false);
   const [wireframe, setWireframe] = useState(true);
   const [selected, setSelected] = useState<number | null>(null);
-  const [mode, setMode] = useState(1);
+  const [chosenMode, setMode] = useState(1);
   const computation = useComputation(field);
   const { job, built, building, sources, measureFrom, computeSpectrum } = computation;
   const distanceValues = computation.distance;
   const spectrumData = computation.spectrum;
+  // A mesh with few vertices has fewer modes than the one it replaced.
+  const mode = Math.min(chosenMode, (spectrumData?.vectors.length ?? Infinity) - 1);
 
   const startJob = (next: Job) => {
     computation.startJob(next);
