@@ -95,6 +95,99 @@ export function reverseCuthillMcKee(a: CsrMatrix): Int32Array {
   return result.reverse();
 }
 
+/** The lower triangle of a reordered symmetric matrix, stored by envelope. */
+interface Envelope {
+  readonly order: Int32Array;
+  /** Row k holds columns first[k]..k at values[rowStart[k]..rowStart[k + 1]). */
+  readonly first: Int32Array;
+  readonly rowStart: Int32Array;
+  readonly values: Float64Array;
+}
+
+function lowerEnvelope(a: CsrMatrix): Envelope {
+  const n = a.rows;
+  if (a.cols !== n) throw new RangeError(`need a square matrix, got ${n} x ${a.cols}`);
+  const order = reverseCuthillMcKee(a);
+  const position = new Int32Array(n);
+  for (let k = 0; k < n; k++) position[order[k]] = k;
+
+  // Only one triangle is used below, so the other must be checked to match.
+  for (let i = 0; i < n; i++) {
+    for (let p = a.rowStart[i]; p < a.rowStart[i + 1]; p++) {
+      const j = a.columnIndex[p];
+      if (j === i) continue;
+      const value = a.values[p];
+      const mirror = a.get(j, i);
+      const scale = Math.max(Math.abs(value), Math.abs(mirror));
+      if (!(Math.abs(value - mirror) <= SYMMETRY_TOLERANCE * scale)) {
+        throw new RangeError(`matrix is not symmetric at (${i}, ${j})`);
+      }
+    }
+  }
+
+  const first = new Int32Array(n);
+  for (let k = 0; k < n; k++) {
+    const i = order[k];
+    let lowest = k;
+    for (let p = a.rowStart[i]; p < a.rowStart[i + 1]; p++) {
+      lowest = Math.min(lowest, position[a.columnIndex[p]]);
+    }
+    first[k] = lowest;
+  }
+  const rowStart = new Int32Array(n + 1);
+  for (let k = 0; k < n; k++) rowStart[k + 1] = rowStart[k] + (k - first[k] + 1);
+  const values = new Float64Array(rowStart[n]);
+  for (let k = 0; k < n; k++) {
+    const i = order[k];
+    for (let p = a.rowStart[i]; p < a.rowStart[i + 1]; p++) {
+      const j = a.columnIndex[p];
+      const value = a.values[p];
+      const m = position[j];
+      if (m <= k) values[rowStart[k] + m - first[k]] = value;
+    }
+  }
+  return { order, first, rowStart, values };
+}
+
+/**
+ * Number of negative eigenvalues of a symmetric matrix, which need not be
+ * definite. By Sylvester's law of inertia it equals the number of negative
+ * pivots in A = L D Lᵀ.
+ *
+ * There is no pivoting, so a pivot close to zero loses accuracy. Call it with
+ * a matrix whose eigenvalues keep clear of zero.
+ */
+export function negativeEigenvalueCount(a: CsrMatrix): number {
+  const n = a.rows;
+  const { order, first, rowStart, values } = lowerEnvelope(a);
+  const pivots = new Float64Array(n);
+  let negative = 0;
+  for (let k = 0; k < n; k++) {
+    const rk = rowStart[k] - first[k];
+    // The row is first formed as L_kj D_j, then divided by the pivots.
+    for (let j = first[k]; j < k; j++) {
+      const rj = rowStart[j] - first[j];
+      let sum = values[rk + j];
+      for (let m = Math.max(first[k], first[j]); m < j; m++) {
+        sum -= values[rk + m] * values[rj + m];
+      }
+      values[rk + j] = sum;
+    }
+    let pivot = values[rk + k];
+    for (let j = first[k]; j < k; j++) {
+      const scaled = values[rk + j];
+      values[rk + j] = scaled / pivots[j];
+      pivot -= scaled * values[rk + j];
+    }
+    if (pivot === 0 || !Number.isFinite(pivot)) {
+      throw new RangeError(`cannot count eigenvalues: pivot ${pivot} at row ${order[k]}`);
+    }
+    pivots[k] = pivot;
+    if (pivot < 0) negative++;
+  }
+  return negative;
+}
+
 export class SparseCholesky {
   /** Size of the system. */
   readonly size: number;
@@ -127,47 +220,7 @@ export class SparseCholesky {
    */
   static factor(a: CsrMatrix): SparseCholesky {
     const n = a.rows;
-    if (a.cols !== n) throw new RangeError(`need a square matrix, got ${n} x ${a.cols}`);
-    const order = reverseCuthillMcKee(a);
-    const position = new Int32Array(n);
-    for (let k = 0; k < n; k++) position[order[k]] = k;
-
-    // Only one triangle is used below, so the other must be checked to match.
-    for (let i = 0; i < n; i++) {
-      for (let p = a.rowStart[i]; p < a.rowStart[i + 1]; p++) {
-        const j = a.columnIndex[p];
-        if (j === i) continue;
-        const value = a.values[p];
-        const mirror = a.get(j, i);
-        const scale = Math.max(Math.abs(value), Math.abs(mirror));
-        if (!(Math.abs(value - mirror) <= SYMMETRY_TOLERANCE * scale)) {
-          throw new RangeError(`matrix is not symmetric at (${i}, ${j})`);
-        }
-      }
-    }
-
-    const first = new Int32Array(n);
-    for (let k = 0; k < n; k++) {
-      const i = order[k];
-      let lowest = k;
-      for (let p = a.rowStart[i]; p < a.rowStart[i + 1]; p++) {
-        lowest = Math.min(lowest, position[a.columnIndex[p]]);
-      }
-      first[k] = lowest;
-    }
-    const rowStart = new Int32Array(n + 1);
-    for (let k = 0; k < n; k++) rowStart[k + 1] = rowStart[k] + (k - first[k] + 1);
-    const values = new Float64Array(rowStart[n]);
-    for (let k = 0; k < n; k++) {
-      const i = order[k];
-      for (let p = a.rowStart[i]; p < a.rowStart[i + 1]; p++) {
-        const j = a.columnIndex[p];
-        const value = a.values[p];
-        const m = position[j];
-        if (m <= k) values[rowStart[k] + m - first[k]] = value;
-      }
-    }
-
+    const { order, first, rowStart, values } = lowerEnvelope(a);
     // Row-by-row Cholesky inside the envelope:
     //   L_kj = (A_kj − Σ_m L_km L_jm) / L_jj,   L_kk = sqrt(A_kk − Σ_m L_km²).
     for (let k = 0; k < n; k++) {

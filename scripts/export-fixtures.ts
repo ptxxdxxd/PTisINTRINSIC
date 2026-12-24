@@ -8,7 +8,7 @@
  * that round-trips to the same binary64 value, so Python reads back exactly
  * the doubles that were computed here.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -18,13 +18,16 @@ import {
   cone,
   cornerAngles,
   cotanLaplacian,
+  edgeLengthsFromPositions,
   faceAreas,
   faceEdgeLengths,
   gaussianBump,
   gaussianCurvature,
   intrinsicDelaunay,
   laplacianSpectrum,
+  lowestSpectrum,
   mulberry32,
+  parseObj,
   plane,
   saddle,
   sphericalCap,
@@ -40,7 +43,8 @@ import {
   TriangleMesh,
 } from '../src/core/index.ts';
 
-const outputDirectory = join(dirname(fileURLToPath(import.meta.url)), '..', 'oracle', 'fixtures');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const outputDirectory = join(root, 'oracle', 'fixtures');
 
 interface MeshFixture {
   name: string;
@@ -274,6 +278,40 @@ function needles(): { sides: number[]; area: number; angles: number[] }[] {
   return result;
 }
 
+/** Meshes beyond the dense eigensolver's limit, with their 64 lowest eigenpairs. */
+function largeSpectra() {
+  const spot = parseObj(readFileSync(join(root, 'models', 'spot.obj'), 'utf8'));
+  const spotMesh = TriangleMesh.fromFaces(spot.positions.length / 3, spot.faces);
+  const square = plane({ resolution: 48 });
+  const bump = gaussianBump({ resolution: 40, jitter: 0.2, seed: 7, height: 0.8, width: 0.3 });
+  return [
+    {
+      name: 'spot',
+      mesh: spotMesh,
+      lengths: edgeLengthsFromPositions(spotMesh, spot.positions),
+    },
+    { name: 'plane-48', mesh: square.mesh, lengths: square.lengths },
+    { name: 'bump-jitter-40', mesh: bump.mesh, lengths: bump.lengths },
+  ].map(({ name, mesh, lengths }) => {
+    const n = mesh.vertexCount;
+    const count = 64;
+    const { values, vectors } = lowestSpectrum(
+      cotanLaplacian(mesh, lengths),
+      vertexAreas(mesh, lengths, 'barycentric'),
+      count,
+    );
+    return {
+      name,
+      faces: faceList(mesh),
+      faceEdgeLengths: lengthsPerFace(mesh, lengths),
+      values: Array.from(values),
+      vectors: Array.from({ length: count }, (_, k) =>
+        Array.from(vectors.subarray(k * n, (k + 1) * n)),
+      ),
+    };
+  });
+}
+
 const meshes: MeshFixture[] = [
   surfaceFixture('plane-jitter-12', plane({ resolution: 12, jitter: 0.2, seed: 12 })),
   surfaceFixture('bump-16', gaussianBump({ resolution: 16, height: 0.5, width: 0.4 })),
@@ -329,6 +367,7 @@ writeFileSync(
   join(outputDirectory, 'symmetric-matrices.json'),
   JSON.stringify(symmetricMatrices()),
 );
+writeFileSync(join(outputDirectory, 'large-spectra.json'), JSON.stringify(largeSpectra()));
 process.stderr.write(
-  `wrote ${meshes.length} meshes, ${needleList.length} needle triangles and the symmetric matrices to ${outputDirectory}\n`,
+  `wrote ${meshes.length} meshes, ${needleList.length} needle triangles, the symmetric matrices and the large spectra to ${outputDirectory}\n`,
 );

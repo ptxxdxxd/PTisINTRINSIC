@@ -83,7 +83,7 @@ def mesh_fixtures() -> list[MeshFixture]:
     fixtures = []
     # Top level only: the exports directory holds files in other formats.
     for path in sorted(FIXTURE_DIRECTORY.glob("*.json")):
-        if path.name in ("needles.json", "symmetric-matrices.json"):
+        if path.name in ("needles.json", "symmetric-matrices.json", "large-spectra.json"):
             continue
         raw = _read(path)
         results = raw["results"]
@@ -145,6 +145,35 @@ class SymmetricCase:
 
     def __repr__(self) -> str:
         return f"n={self.values.size}"
+
+
+@dataclass(frozen=True)
+class LargeSpectrum:
+    name: str
+    faces: NDArray[np.int64]
+    face_edge_lengths: NDArray[np.float64]
+    values: NDArray[np.float64]
+    # Row k is the eigenfunction for values[k].
+    vectors: NDArray[np.float64]
+
+    def __repr__(self) -> str:
+        return self.name
+
+
+def large_spectra() -> list[LargeSpectrum]:
+    path = FIXTURE_DIRECTORY / "large-spectra.json"
+    if not path.is_file():
+        return []
+    return [
+        LargeSpectrum(
+            name=cast(str, item["name"]),
+            faces=np.asarray(item["faces"], dtype=np.int64),
+            face_edge_lengths=_floats(item["faceEdgeLengths"]),
+            values=_floats(item["values"]),
+            vectors=_floats(item["vectors"]),
+        )
+        for item in _read(path)
+    ]
 
 
 def symmetric_cases() -> list[SymmetricCase]:

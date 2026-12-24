@@ -12,7 +12,7 @@ import type { CsrMatrix } from './sparse.ts';
 /**
  * Largest mesh the dense eigensolver accepts. Its cost grows as n³, from
  * about a second to several seconds over the last doubling (docs/results.md
- * has measured times), so beyond this a sparse eigensolver is needed.
+ * has measured times). lowestSpectrum finds the low end of larger ones.
  */
 export const DENSE_EIGEN_LIMIT = 1100;
 
@@ -23,22 +23,27 @@ export interface LaplacianSpectrum {
   readonly vectors: Float64Array;
 }
 
-/** Full spectrum of L φ = λ M φ for a stiffness matrix and a positive lumped mass. */
-export function laplacianSpectrum(stiffness: CsrMatrix, mass: Float64Array): LaplacianSpectrum {
+/** The diagonal of M^{-1/2}, after checking that the mass fits the stiffness matrix and is positive. */
+export function inverseRootMass(stiffness: CsrMatrix, mass: Float64Array): Float64Array {
   const n = stiffness.rows;
   if (stiffness.cols !== n || mass.length !== n) {
     throw new RangeError(`need a square stiffness matrix and ${n} masses`);
   }
+  return mass.map((m, i) => {
+    if (!(m > 0)) throw new RangeError(`mass of vertex ${i} must be positive`);
+    return 1 / Math.sqrt(m);
+  });
+}
+
+/** Full spectrum of L φ = λ M φ for a stiffness matrix and a positive lumped mass. */
+export function laplacianSpectrum(stiffness: CsrMatrix, mass: Float64Array): LaplacianSpectrum {
+  const n = stiffness.rows;
   if (n > DENSE_EIGEN_LIMIT) {
     throw new RangeError(
       `${n} vertices exceeds the dense eigensolver limit of ${DENSE_EIGEN_LIMIT}`,
     );
   }
-  const scale = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    if (!(mass[i] > 0)) throw new RangeError(`mass of vertex ${i} must be positive`);
-    scale[i] = 1 / Math.sqrt(mass[i]);
-  }
+  const scale = inverseRootMass(stiffness, mass);
   const a = new Float64Array(n * n);
   for (const [i, j, x] of stiffness.entries()) a[i * n + j] = scale[i] * x * scale[j];
   const { values, vectors } = symmetricEigen(a, n);

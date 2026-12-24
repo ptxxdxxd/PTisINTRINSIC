@@ -1,4 +1,4 @@
-export { SparseCholesky, reverseCuthillMcKee } from './cholesky.ts';
+export { SparseCholesky, negativeEigenvalueCount, reverseCuthillMcKee } from './cholesky.ts';
 export {
   DELAUNAY_TOLERANCE,
   intrinsicDelaunay,
@@ -21,6 +21,7 @@ export { toCsv, toObj, toVtk, type ExportField, type ExportMesh } from './export
 export { HeatMethod, type HeatMethodOptions } from './geodesics.ts';
 export { cornerCotangents, cotanLaplacian, cotanWeights } from './laplacian.ts';
 export { symmetricEigen, type SymmetricEigen, type SymmetricEigenOptions } from './eigen.ts';
+export { lowestSpectrum } from './lowest-spectrum.ts';
 export { MeshError, TriangleMesh, halfedgeFace, nextHalfedge, prevHalfedge } from './mesh.ts';
 export { parseObj, type ObjGeometry } from './obj.ts';
 export { mulberry32 } from './random.ts';

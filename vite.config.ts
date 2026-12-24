@@ -14,6 +14,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
   },
   test: {
+    // The dense eigensolves take seconds under coverage on a busy machine.
+    testTimeout: 30_000,
     include: ['tests/**/*.test.ts'],
     environment: 'node',
     coverage: {
