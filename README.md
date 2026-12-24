@@ -8,7 +8,7 @@ number on screen is computed in your browser. The methods are tested against clo
 and against established libraries; [docs/results.md](docs/results.md) says which is checked
 against what, and how closely they agree.
 
-![A saddle surface coloured by geodesic distance from one vertex, with contour lines](docs/screenshot-distance.png)
+![A cow model coloured by geodesic distance from a vertex behind its ear, with contour lines](docs/screenshot-spot.png)
 
 ## What it computes
 
@@ -17,10 +17,16 @@ against what, and how closely they agree.
 - The cotan Laplacian, the standard discretization of the Laplace–Beltrami operator.
 - Intrinsic Delaunay triangulations by edge flips, which re-route edges across the surface without
   moving a vertex or changing the surface.
-- The spectrum of the Laplacian by a dense symmetric eigensolve, with the eigenvalue counting
-  function against Weyl's law and the spectral dimension of the heat trace.
+- The spectrum of the Laplacian, with the eigenvalue counting function against Weyl's law and the
+  spectral dimension of the heat trace. Up to 1,100 vertices a dense eigensolve gives all of it;
+  beyond that a sparse block Lanczos method gives the 64 lowest eigenvalues, and a separate count
+  confirms that none was missed.
 - Geodesic distance by the heat method, on a sparse Cholesky factorization that is computed once
   and reused for every source you click.
+
+It does this on five built-in surfaces whose exact curvature is known, on a sample model (Spot, a
+cow by Keenan Crane), or on an OBJ file of yours. The file is read in the browser and sent
+nowhere.
 
 "From edge lengths alone" is the point. No computation in `src/core` reads a vertex position;
 positions are only turned into lengths, drawn and exported. One consequence is that the cone
@@ -53,9 +59,9 @@ Measured by `npm run report`, which writes [docs/results.md](docs/results.md) an
 - **Gauss–Bonnet.** The angle defects sum to 2πχ within 1.4e-13 on 840 random meshes (discs, spheres and tori, before and after edge flips). This checks the connectivity and each triangle's angle sum; the individual angles are checked against libigl and mpmath below.
 - **Curvature.** On a regular grid the pointwise error falls at order 1.70 to 1.92 (2.4e+0, 7.3e-1, 1.9e-1, 5.2e-2 at 8, 16, 32, 64 cells per side). With 15% vertex jitter it stops falling (2.2e+0, 9.9e-1, 5.2e-1, 5.5e-1); angle defects are known to converge pointwise only on regular meshes. A cone's apex defect is right to 2.2e-16.
 - **Intrinsic Delaunay.** Of 3,000 random bumps, 0 stop short of Delaunay; 20 of the 3,000 need parallel edges or loops to get there. Flipping changes no vertex's curvature by more than 2.7e-15.
-- **Spectrum.** The first ten eigenvalues of the unit square converge at order 1.98 to 2.04; at 24 cells per side the worst is off by 1.4%.
+- **Spectrum.** The first ten eigenvalues of the unit square converge at order 1.98 to 2.04; at 24 cells per side the worst is off by 1.4%. On 3 meshes too large for the dense solver, the 64 lowest eigenvalues agree with ARPACK's to 6.7e-15 of the largest of them.
 - **Geodesic distance.** From a cone's apex or a sphere's pole, where the problem is symmetric, the largest error against the exact distance falls at order 2.00 and 1.98 to 2.00. From a general vertex it falls far more slowly: order 0.67 to 0.98 on the cone (1.8e-1, 9.3e-2, 4.8e-2, 3.0e-2) and 0.47 to 0.83 on the sphere (2.4e-1, 1.3e-1, 8.5e-2, 6.1e-2). That is how the method behaves with its standard time step, not an implementation defect: the same distances agree with potpourri3d's to the fifth digit.
-- **Reference libraries.** Face areas are bit-identical to libigl's. The stiffness matrix differs from libigl's by 4.0e-16 (relative), eigenvalues from LAPACK's by 1.8e-14, heat-method distances from an independent SciPy implementation by 1.8e-14 and from potpourri3d by 2.0e-5. That last gap is one line of geometry-central, a 1e-6 shift of the Laplacian: with the same shift the SciPy implementation matches potpourri3d to 2.9e-15.
+- **Reference libraries.** Face areas are bit-identical to libigl's. The stiffness matrix differs from libigl's by 4.0e-16 (relative), eigenvalues from LAPACK's by 1.9e-14, heat-method distances from an independent SciPy implementation by 1.8e-14 and from potpourri3d by 2.0e-5. That last gap is one line of geometry-central, a 1e-6 shift of the Laplacian: with the same shift the SciPy implementation matches potpourri3d to 2.9e-15.
 - **Thin triangles.** On 185 needle-shaped triangles, area and angles are within 1.93 and 2.12 units of roundoff of 80-digit arithmetic. The textbook Heron formula is wrong beyond 1e-8 on 85 of them.
 
 <!-- results:end -->
@@ -70,14 +76,21 @@ Measured by `npm run report`, which writes [docs/results.md](docs/results.md) an
 - Very long meshes (several hundred edges across) need a longer heat step, or the heat underflows;
   far too long a step evens the heat out. The library reports both as errors instead of returning
   a wrong distance.
-- The eigensolver is dense, so the spectrum is limited to 1,100 vertices.
+- Beyond 1,100 vertices only the 64 lowest eigenvalues are computed, so the heat trace starts at a
+  later time. If the count shows that one is missing, the solver goes on; if it still is at the
+  end, you get an error and no spectrum.
+- An OBJ file may have at most 20,000 vertices and must describe an oriented manifold: no edge
+  with three faces, no faces turned against each other, no vertex without a face. Anything else is
+  refused with the first problem named, not repaired. Faces with more than three corners are cut
+  into triangles from their first corner.
+- An open surface gets a free (Neumann) boundary. There is no other choice.
 - Edge lengths must stay well inside the range of doubles, because the triangle formulas multiply
   four of them. Lengths outside that range are rejected.
 - Only `src/core` and the app's plain functions have unit tests. The React components and the
   viewport are covered by the browser tests, which check what is computed and shown as text, not
   the pixels drawn.
-- A long computation cannot be cancelled. A dense eigensolve holds up later requests.
-- The surfaces are built in. There is no mesh upload.
+- A computation has no progress bar. Stopping one, or choosing another surface, ends the worker
+  that runs it.
 - Picking a vertex needs a pointer. From the keyboard, the distance source can be typed as a
   vertex number.
 

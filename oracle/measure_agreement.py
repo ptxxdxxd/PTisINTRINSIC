@@ -22,7 +22,7 @@ import scipy.linalg
 from mpmath import mp, mpf
 from numpy.typing import NDArray
 
-from tests.fixtures import UNIT_ROUNDOFF, mesh_fixtures, needles
+from tests.fixtures import UNIT_ROUNDOFF, large_spectra, mesh_fixtures, needles
 from tests.test_geodesics import (
     CASES,
     EMBEDDED_CASES,
@@ -33,7 +33,7 @@ from tests.test_geodesics import (
 )
 from tests.test_laplacian import as_matrix, max_abs
 from tests.test_needles import exact_angle, exact_area
-from tests.test_spectrum import pencil
+from tests.test_spectrum import arpack_lowest, pencil
 
 OUTPUT = Path(__file__).resolve().parent / "agreement.json"
 
@@ -93,6 +93,16 @@ def measure_meshes() -> dict[str, float]:
     }
 
 
+def measure_large_spectra() -> dict[str, float]:
+    cases = large_spectra()
+    return {
+        "meshes": len(cases),
+        "eigenvaluesVsArpack": max(
+            largest(case.values - arpack_lowest(case)) / largest(case.values) for case in cases
+        ),
+    }
+
+
 def measure_geodesics() -> dict[str, float]:
     def relative(a: NDArray[np.float64], b: NDArray[np.float64]) -> float:
         return largest(a - b) / largest(b)
@@ -125,6 +135,7 @@ def main() -> None:
         },
         "needles": measure_needles(),
         "meshes": measure_meshes(),
+        "largeSpectra": measure_large_spectra(),
         "geodesics": measure_geodesics(),
     }
     OUTPUT.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

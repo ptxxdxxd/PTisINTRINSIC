@@ -10,6 +10,9 @@ tested. Measured accuracy is in [results.md](results.md).
 stored. `fromFaces` accepts an oriented manifold triangle list and rejects everything else, with
 a message naming the first problem.
 
+`obj.ts` reads the vertices and faces of an OBJ file for it. A polygon is cut into triangles from
+its first corner, which for a quadrilateral that is not flat picks one of two surfaces.
+
 `flipEdge` replaces the diagonal of the quadrilateral formed by an edge's two faces. The result
 need not be a simplicial complex: a flip may put a second edge between two vertices, or make an
 edge that starts and ends at the same vertex. Such a triangulation (a Δ-complex) is perfectly
@@ -21,7 +24,9 @@ good intrinsically, and some surfaces have no Delaunay triangulation without one
 `triangle.ts`. Area and angles of a triangle from its three side lengths. Heron's formula and the
 law of cosines lose all accuracy on thin triangles, where two sides nearly add up to the third.
 Kahan's rearrangements [1] keep a relative error of a few units of roundoff for every triangle.
-They are tested against 80-digit arithmetic on thin triangles built for the purpose. Cotangents need the same care: the numerator b² + c² − a² is formed by pairing a with the nearer of the other two sides, which keeps every digit where the plain expression keeps six, or none.
+They are tested against 80-digit arithmetic on thin triangles built for the purpose. Cotangents
+need the same care: the numerator b² + c² − a² is formed by pairing a with the nearer of the
+other two sides, which keeps every digit where the plain expression keeps six, or none.
 
 ## Curvature
 
@@ -78,12 +83,33 @@ The matrix is first scaled by a power of two, which is exact. And a subdiagonal 
 as zero when it is below roundoff times the norm of the whole matrix, not of the rows processed
 so far: with the original rule, a matrix with tiny leading rows produced NaN.
 
+`lowest-spectrum.ts`. A dense solve takes time proportional to n³, so beyond 1,100 vertices only
+the low end is computed, by block Lanczos with shift-invert [12]. The matrix
+M^(1/2) (L + σM)⁻¹ M^(1/2) has the same eigenvectors, up to the scaling by M^(1/2), and
+eigenvalues 1/(λ + σ), so the smallest λ become the largest and the best separated. Each product
+with it is two triangular solves with one Cholesky factor. The basis is orthogonalized in full at
+every step, which avoids the false copies of eigenvalues that the three-term recurrence produces.
+The dense solver handles the projected problem.
+
+Lanczos can also miss a copy of a repeated eigenvalue, and every residual would still be small.
+The count is therefore checked by another route. By Sylvester's law of inertia, the number of
+negative pivots in the LDLᵀ factorization of L − μM is the number of eigenvalues below μ. The
+factorization has no pivoting for stability, which is acceptable for a count at a μ that is not
+an eigenvalue of a leading block, and it stops with an error at a pivot of zero. If the count is
+higher than the number found, the iteration continues. On random spectra with clusters of up to
+40 equal eigenvalues this check fires often; the tests include cases where it does.
+
+The sizes at which this pays off, and its agreement with ARPACK, are in
+[results.md](results.md#spectrum-of-the-unit-square).
+
 The heat trace Z(t) = Σ exp(−λt) and its logarithmic slope (the spectral dimension) are computed
 from the eigenvalues and nothing else. For the unit square the exact Neumann heat trace is known
 as a product of theta functions; the tests compare the mesh against it and check the small-time
 expansion A/(4πt) + P/(8√(πt)) + 1/4. The app plots the eigenvalue counting function against
 Weyl's law with its boundary term, (Aλ + P√λ)/4π; a unit test checks that law against an exact
-count of the square's eigenvalues.
+count of the square's eigenvalues. With only the lowest eigenvalues at hand the trace is drawn
+from t = 12/λ, for the last λ computed, where the terms left out are about a hundred-thousandth
+of it.
 
 ## Geodesic distance
 
@@ -139,3 +165,6 @@ brightness, so it still reads when printed in greyscale.
     Zeitschrift für Angewandte Mathematik und Mechanik 54, 1974.
 11. D. A. Green, "A colour scheme for the display of astronomical intensity images", Bulletin of
     the Astronomical Society of India 39, 2011.
+12. R. G. Grimes, J. G. Lewis and H. D. Simon, "A Shifted Block Lanczos Algorithm for Solving
+    Sparse Symmetric Generalized Eigenproblems", SIAM Journal on Matrix Analysis and Applications
+    15(1), 1994.

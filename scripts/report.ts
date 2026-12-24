@@ -28,8 +28,10 @@ import {
   gaussianCurvature,
   intrinsicDelaunay,
   laplacianSpectrum,
+  lowestSpectrum,
   mulberry32,
   nonDelaunayEdges,
+  parseObj,
   plane,
   saddle,
   sphericalCap,
@@ -64,8 +66,6 @@ const maxOf = (values: Iterable<number>) => {
   for (const x of values) if (!Number.isNaN(x)) worst = Math.max(worst, Math.abs(x));
   return worst;
 };
-
-// --- Gauss–Bonnet -----------------------------------------------------------
 
 function gaussBonnet() {
   const random = mulberry32(2026);
@@ -110,8 +110,6 @@ function gaussBonnet() {
   return { meshes, worst };
 }
 
-// --- Curvature --------------------------------------------------------------
-
 function curvatureError(jitter: number, resolution: number): number {
   const s = gaussianBump({ resolution, jitter, seed: 1, height: 0.6, width: 0.45 });
   if (s.exact.kind !== 'pointwise') throw new Error('expected pointwise curvature');
@@ -130,8 +128,6 @@ function coneApex() {
   }
   return worst;
 }
-
-// --- Intrinsic Delaunay -----------------------------------------------------
 
 function delaunaySweep() {
   const random = mulberry32(78);
@@ -168,8 +164,6 @@ function delaunaySweep() {
   return { runs, short, nonSimplicial, flips, curvatureChange };
 }
 
-// --- Spectrum ---------------------------------------------------------------
-
 /** Relative errors of λ1..λ10 on the unit square (the generators' square, scaled by 1/2). */
 function squareEigenvalueErrors(resolution: number): number[] {
   const exact = [1, 1, 2, 4, 4, 5, 5, 8, 9, 9].map((k) => k * Math.PI ** 2);
@@ -180,6 +174,25 @@ function squareEigenvalueErrors(resolution: number): number[] {
     vertexAreas(s.mesh, lengths, 'barycentric'),
   );
   return exact.map((e, k) => Math.abs(values[k + 1] - e) / e);
+}
+
+/** The 64 lowest eigenvalues, as the app computes them for a large mesh. */
+function lowSpectrum(mesh: TriangleMesh, lengths: Float64Array) {
+  const stiffness = cotanLaplacian(mesh, lengths);
+  const mass = vertexAreas(mesh, lengths, 'barycentric');
+  const [, ms] = timed(() => lowestSpectrum(stiffness, mass, 64));
+  return { vertices: mesh.vertexCount, ms };
+}
+
+function spotSpectrum() {
+  const spot = parseObj(readFileSync(join(root, 'models', 'spot.obj'), 'utf8'));
+  const mesh = TriangleMesh.fromFaces(spot.positions.length / 3, spot.faces);
+  return lowSpectrum(mesh, edgeLengthsFromPositions(mesh, spot.positions));
+}
+
+function squareSpectrum(resolution: number) {
+  const { mesh, lengths } = plane({ resolution });
+  return lowSpectrum(mesh, lengths);
 }
 
 function eigenResidual(n: number) {
@@ -199,8 +212,6 @@ function eigenResidual(n: number) {
   }
   return { residual, ms };
 }
-
-// --- Heat-method distance ---------------------------------------------------
 
 const centre = (n: number) => (n / 2) * (n + 1) + n / 2;
 
@@ -321,13 +332,12 @@ function farField() {
   };
 }
 
-// --- Assemble ---------------------------------------------------------------
-
 interface Agreement {
   python: string;
   libraries: Record<string, string>;
   needles: Record<string, number>;
   meshes: Record<string, number>;
+  largeSpectra: Record<string, number>;
   geodesics: Record<string, number>;
 }
 
@@ -349,6 +359,10 @@ function main(): void {
   const eigen = [6, 12, 24].map(squareEigenvalueErrors);
   const eigenOrders = eigen[1].map((e, k) => order(e, eigen[2][k]));
   const dense = [289, 625, 1089].map((n) => ({ n, ...eigenResidual(n) }));
+  const sparse = [
+    { name: 'Spot', ...spotSpectrum() },
+    ...[64, 100, 140].map((n) => ({ name: `Square, ${n} cells per side`, ...squareSpectrum(n) })),
+  ];
   const cones = [4, 8, 16, 32].map((r) => ({ rings: r, ...coneDistance(r, true) }));
   const conesOffAxis = [4, 8, 16, 32].map((r) => ({ rings: r, ...coneDistance(r, false) }));
   const spheres = [6, 12, 24, 48].map((r) => ({ rings: r, ...sphereDistance(r, true) }));
@@ -372,12 +386,12 @@ function main(): void {
     return { vertices, envelope: factor.envelopeSize, factorMs, solveMs };
   });
 
-  const { needles, meshes, geodesics } = agreement;
+  const { needles, meshes, largeSpectra, geodesics } = agreement;
   const summary = [
     `- **Gauss–Bonnet.** The angle defects sum to 2πχ within ${sci(gb.worst)} on ${count(gb.meshes)} random meshes (discs, spheres and tori, before and after edge flips). This checks the connectivity and each triangle's angle sum; the individual angles are checked against libigl and mpmath below.`,
     `- **Curvature.** On a regular grid the pointwise error falls at order ${orders(regular)} (${regular.map(sci).join(', ')} at ${resolutions.join(', ')} cells per side). With 15% vertex jitter it ${jitterStalls ? 'stops falling' : 'still falls'} (${jittered.map(sci).join(', ')}); angle defects are known to converge pointwise only on regular meshes. A cone's apex defect is right to ${sci(apex)}.`,
     `- **Intrinsic Delaunay.** Of ${count(sweep.runs)} random bumps, ${sweep.short} stop short of Delaunay; ${sweep.nonSimplicial} of the ${count(sweep.runs)} need parallel edges or loops to get there. Flipping changes no vertex's curvature by more than ${sci(sweep.curvatureChange)}.`,
-    `- **Spectrum.** The first ten eigenvalues of the unit square converge at order ${span(eigenOrders)}; at 24 cells per side the worst is off by ${fixed(100 * Math.max(...eigen[2]), 1)}%.`,
+    `- **Spectrum.** The first ten eigenvalues of the unit square converge at order ${span(eigenOrders)}; at 24 cells per side the worst is off by ${fixed(100 * Math.max(...eigen[2]), 1)}%. On ${largeSpectra.meshes} meshes too large for the dense solver, the 64 lowest eigenvalues agree with ARPACK's to ${sci(largeSpectra.eigenvaluesVsArpack)} of the largest of them.`,
     `- **Geodesic distance.** From a cone's apex or a sphere's pole, where the problem is symmetric, the largest error against the exact distance falls at order ${orders(cones.map((c) => c.max))} and ${orders(spheres.map((c) => c.max))}. From a general vertex it falls far more slowly: order ${orders(conesOffAxis.map((c) => c.max))} on the cone (${conesOffAxis.map((c) => sci(c.max)).join(', ')}) and ${orders(spheresOffAxis.map((c) => c.max))} on the sphere (${spheresOffAxis.map((c) => sci(c.max)).join(', ')}). That is how the method behaves with its standard time step, not an implementation defect: the same distances agree with potpourri3d's to the fifth digit.`,
     `- **Reference libraries.** Face areas are bit-identical to libigl's. The stiffness matrix differs from libigl's by ${sci(meshes.stiffnessVsLibigl)} (relative), eigenvalues from LAPACK's by ${sci(meshes.eigenvaluesVsLapack)}, heat-method distances from an independent SciPy implementation by ${sci(geodesics.vsDirectReimplementation)} and from potpourri3d by ${sci(geodesics.vsPotpourri3dLargest)}. That last gap is one line of geometry-central, a 1e-6 shift of the Laplacian: with the same shift the SciPy implementation matches potpourri3d to ${sci(geodesics.potpourri3dVsReimplementationWithShift)}.`,
     `- **Thin triangles.** On ${needles.triangles} needle-shaped triangles, area and angles are within ${fixed(needles.kahanAreaRoundoffs)} and ${fixed(needles.kahanAngleRoundoffs)} units of roundoff of 80-digit arithmetic. The textbook Heron formula is wrong beyond 1e-8 on ${needles['heronWrongBeyond1e-8']} of them.`,
@@ -435,6 +449,13 @@ Dense symmetric eigensolver on random matrices:
 ${table(
   ['Size', 'Largest residual of A v − λ v', 'Time'],
   dense.map((d) => [d.n, sci(d.residual), `${fixed(d.ms / 1000)} s`]),
+)}
+
+Sparse eigensolver, the 64 lowest eigenvalues and eigenfunctions of the Laplacian:
+
+${table(
+  ['Surface', 'Vertices', 'Time'],
+  sparse.map((s) => [s.name, count(s.vertices), `${fixed(s.ms / 1000)} s`]),
 )}
 
 ## Heat-method geodesic distance
@@ -509,7 +530,7 @@ ${table(
 
 ## Agreement with reference libraries
 
-From \`oracle/measure_agreement.py\`, on ${meshes.meshes} meshes, ${geodesics.cases} distance cases and ${needles.triangles} thin triangles. Differences are relative to the largest value compared, except the angle defect, which is absolute.
+From \`oracle/measure_agreement.py\`, on ${meshes.meshes} meshes, ${largeSpectra.meshes} larger ones for the sparse eigensolver, ${geodesics.cases} distance cases and ${needles.triangles} thin triangles. Differences are relative to the largest value compared, except the angle defect, which is absolute.
 
 ${table(
   ['Quantity', 'Reference', 'Largest difference'],
@@ -523,6 +544,11 @@ ${table(
     ['Cotan stiffness matrix', 'libigl', sci(meshes.stiffnessVsLibigl)],
     ['Laplacian after Delaunay flips', 'libigl', sci(meshes.delaunayLaplacianVsLibigl)],
     ['Eigenvalues', 'LAPACK (SciPy)', sci(meshes.eigenvaluesVsLapack)],
+    [
+      '64 lowest eigenvalues, large meshes',
+      'ARPACK (SciPy)',
+      sci(largeSpectra.eigenvaluesVsArpack),
+    ],
     ['Heat-method distance', 'SciPy re-implementation', sci(geodesics.vsDirectReimplementation)],
     ['Heat-method distance', 'potpourri3d', sci(geodesics.vsPotpourri3dLargest)],
     [

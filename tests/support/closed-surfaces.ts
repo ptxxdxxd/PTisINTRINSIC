@@ -1,6 +1,6 @@
 /**
- * Closed surfaces for Gauss–Bonnet tests. They are not part of the library:
- * the app only offers surfaces with boundary.
+ * Closed surfaces for tests. They are not part of the library: every surface
+ * the app generates has a boundary, and closed ones come from OBJ files.
  */
 import { TriangleMesh } from '../../src/core/index.ts';
 
