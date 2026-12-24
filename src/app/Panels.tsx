@@ -338,6 +338,7 @@ export function SpectrumPanel(props: {
   spectrum: SpectrumData | null;
   busy: boolean;
   onCompute: () => void;
+  onStop: () => void;
   mode: number;
   onMode: (mode: number) => void;
   showMode: boolean;
@@ -352,9 +353,15 @@ export function SpectrumPanel(props: {
             : `The ${LOWEST_EIGENVALUES} lowest eigenvalues of the Laplacian, by a sparse block Lanczos method. All ${vertices} would take a dense solve, which is limited to ${DENSE_EIGEN_LIMIT} vertices.`}{' '}
           It can take several seconds on the larger meshes; the time is reported.
         </p>
-        <button type="button" onClick={props.onCompute} disabled={props.busy}>
-          {props.busy ? 'Computing…' : 'Compute spectrum'}
-        </button>
+        {props.busy ? (
+          <button type="button" onClick={props.onStop}>
+            Stop computing
+          </button>
+        ) : (
+          <button type="button" onClick={props.onCompute}>
+            Compute spectrum
+          </button>
+        )}
       </>
     );
   }

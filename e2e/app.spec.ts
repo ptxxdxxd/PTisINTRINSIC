@@ -190,6 +190,45 @@ test('an OBJ file opens, and a bad one says what is wrong and leaves the page wo
   expect(problems).toEqual([]);
 });
 
+test('a slow computation can be stopped, or abandoned for another surface', async ({ page }) => {
+  test.setTimeout(120_000);
+  const problems = await open(page);
+  // 14,000 vertices keep the eigensolver busy for many seconds.
+  const [across, along] = [100, 140];
+  const lines: string[] = [];
+  for (let i = 0; i < along; i++) {
+    for (let j = 0; j < across; j++) lines.push(`v ${i} ${Math.sin(i / 9) * Math.cos(j / 7)} ${j}`);
+  }
+  for (let i = 0; i + 1 < along; i++) {
+    for (let j = 1; j < across; j++) {
+      const v = i * across + j;
+      lines.push(`f ${v} ${v + 1} ${v + across + 1} ${v + across}`);
+    }
+  }
+  const compute = page.getByRole('button', { name: 'Compute spectrum' });
+  const stop = page.getByRole('button', { name: 'Stop computing' });
+  await page.getByLabel('OBJ file', { exact: true }).setInputFiles({
+    name: 'waves.obj',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(lines.join('\n')),
+  });
+  await expect(page.getByTestId('counts')).toHaveAttribute('data-value', '14000');
+  await expect(status(page)).toHaveText('Ready');
+
+  await compute.click();
+  await page.waitForTimeout(500);
+  await stop.click();
+  await expect(status(page)).toHaveText('Ready', { timeout: 3_000 });
+  await expect(compute).toBeVisible();
+
+  await compute.click();
+  await page.waitForTimeout(500);
+  await surfaceSelect(page).selectOption('bump');
+  await expect(page.getByTestId('counts')).toHaveAttribute('data-value', '625', { timeout: 3_000 });
+  await expect(status(page)).toHaveText('Ready', { timeout: 3_000 });
+  expect(problems).toEqual([]);
+});
+
 test('exports download files with the mesh on screen', async ({ page }) => {
   const problems = await open(page);
   const vertices = await value(page, 'counts');

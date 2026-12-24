@@ -42,6 +42,12 @@ export function App() {
     computation.openMesh(name, read);
   };
 
+  /** Abandons a spectrum by starting the same surface afresh, on a view that does not need one. */
+  const stopSpectrum = () => {
+    if (field === 'eigen') setField('gaussian');
+    startJob({ ...job });
+  };
+
   const chooseField = (next: FieldId) => {
     setField(next);
     if (built === null || building) return;
@@ -210,6 +216,7 @@ export function App() {
                 onCompute={() => {
                   computeSpectrum(built);
                 }}
+                onStop={stopSpectrum}
                 mode={mode}
                 onMode={setMode}
                 showMode={field === 'eigen'}

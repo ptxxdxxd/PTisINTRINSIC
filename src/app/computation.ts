@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { ComputeClient } from './client.ts';
+import { ComputeClient, Superseded } from './client.ts';
 import type { FieldId } from './fields.ts';
 import { PRESETS, type SpectrumData, type SurfaceSpec, type Triangulation } from './model.ts';
 import type { Built } from './protocol.ts';
@@ -44,7 +44,7 @@ export function useComputation(field: FieldId) {
   };
 
   const report = (error: unknown) => {
-    setProblem(message(error));
+    if (!(error instanceof Superseded)) setProblem(message(error));
   };
 
   /** Reads an OBJ file and computes on it, unless another surface is chosen in the meantime. */
@@ -89,7 +89,8 @@ export function useComputation(field: FieldId) {
         },
         (error: unknown) => {
           report(error);
-          setSpectrumBusy(false);
+          // Whatever replaced this surface has already cleared the flag, or set it for itself.
+          if (!(error instanceof Superseded)) setSpectrumBusy(false);
         },
       );
   };
