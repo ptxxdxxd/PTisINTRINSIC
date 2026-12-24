@@ -90,7 +90,8 @@ jobs:
 
   deploy:
     name: Publish the app to GitHub Pages
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # A fork, or this repository before Pages is switched on in its settings, has nowhere to publish.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.repository.has_pages
     needs: [web, e2e, oracle]
     runs-on: ubuntu-24.04
     permissions:
