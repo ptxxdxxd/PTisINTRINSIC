@@ -70,6 +70,8 @@ const FRAGMENT_SHADER = /* glsl */ `
 interface Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
+  /** Holds everything drawn, turned so that the surface's up axis is the camera's. */
+  readonly model: THREE.Group;
   readonly camera: THREE.PerspectiveCamera;
   readonly controls: OrbitControls;
   readonly material: THREE.ShaderMaterial;
@@ -78,7 +80,7 @@ interface Stage {
   readonly markers: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[];
   readonly ramps: Record<ColorMapName, THREE.DataTexture>;
   radius: number;
-  /** Camera distance at which the surface's bounding sphere just fits the canvas. */
+  /** Camera distance at which the surface just fits the canvas. */
   fit: number;
   frames: number;
   /** Handle of the animation frame waiting to draw, or 0. */
@@ -125,11 +127,14 @@ function createStage(canvas: HTMLCanvasElement): Stage {
     new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({ color: 0x101418, transparent: true, opacity: 0.28 }),
   );
-  scene.add(surface, wires);
+  const model = new THREE.Group();
+  model.add(surface, wires);
+  scene.add(model);
 
   const stage: Stage = {
     renderer,
     scene,
+    model,
     camera,
     controls,
     material,
@@ -161,7 +166,7 @@ function createStage(canvas: HTMLCanvasElement): Stage {
 function fitDistance(camera: THREE.PerspectiveCamera, radius: number): number {
   const vertical = THREE.MathUtils.degToRad(camera.fov) / 2;
   const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
-  return (0.88 * radius) / Math.sin(Math.min(vertical, horizontal));
+  return radius / Math.sin(Math.min(vertical, horizontal));
 }
 
 function disposeStage(stage: Stage): void {
@@ -180,7 +185,7 @@ function clearMarkers(stage: Stage): void {
   for (const marker of stage.markers.splice(0)) {
     marker.geometry.dispose();
     marker.material.dispose();
-    stage.scene.remove(marker);
+    stage.model.remove(marker);
   }
 }
 
@@ -251,10 +256,11 @@ export function Viewport(props: ViewportProps) {
       const face = hit.face;
       if (!face) return;
       const position = stage.surface.geometry.getAttribute('position');
+      const point = stage.surface.worldToLocal(hit.point.clone());
       let nearest = face.a;
       let best = Infinity;
       for (const v of [face.a, face.b, face.c]) {
-        const d = new THREE.Vector3().fromBufferAttribute(position, v).distanceTo(hit.point);
+        const d = new THREE.Vector3().fromBufferAttribute(position, v).distanceTo(point);
         if (d < best) [nearest, best] = [v, d];
       }
       pick.current(nearest, event.shiftKey);
@@ -299,9 +305,14 @@ export function Viewport(props: ViewportProps) {
     // Changing a slider keeps the view; a different kind of surface re-aims it.
     if (framed.current === viewKey) return;
     framed.current = viewKey;
-    const sphere = geometry.boundingSphere ?? new THREE.Sphere(new THREE.Vector3(), 1);
-    stage.radius = sphere.radius;
-    stage.fit = fitDistance(stage.camera, sphere.radius);
+    stage.model.rotation.x = drawing.upAxis === 'y' ? Math.PI / 2 : 0;
+    stage.model.updateMatrixWorld();
+    const bounds = geometry.boundingSphere ?? new THREE.Sphere(new THREE.Vector3(), 1);
+    const sphere = bounds.clone().applyMatrix4(stage.model.matrixWorld);
+    // The built-in surfaces are open sheets that never reach the top of their bounding
+    // sphere from this angle, so they can come closer than a closed model.
+    stage.radius = (drawing.upAxis === 'y' ? 1 : 0.88) * sphere.radius;
+    stage.fit = fitDistance(stage.camera, stage.radius);
     stage.controls.target.copy(sphere.center);
     stage.camera.position
       .copy(sphere.center)
@@ -347,12 +358,12 @@ export function Viewport(props: ViewportProps) {
     const place = (vertex: number, color: number, scale: number) => {
       if (3 * vertex + 2 >= drawing.positions.length) return;
       const marker = new THREE.Mesh(
-        new THREE.SphereGeometry(0.018 * scale * stage.radius, 16, 12),
+        new THREE.SphereGeometry(0.02 * scale * stage.radius, 16, 12),
         new THREE.MeshBasicMaterial({ color }),
       );
       marker.position.fromArray(drawing.positions, 3 * vertex);
       stage.markers.push(marker);
-      stage.scene.add(marker);
+      stage.model.add(marker);
     };
     for (const v of sources) place(v, 0x0b0e11, 1.25);
     if (selected !== null) place(selected, 0xffffff, 0.9);

@@ -11,23 +11,28 @@ import {
   cornerAngles,
   cotanLaplacian,
   cotanWeights,
+  edgeLengthsFromPositions,
   faceAreas,
   gaussBonnetResidual,
   gaussianBump,
   gaussianCurvature,
   intrinsicDelaunay,
   laplacianSpectrum,
+  lowestSpectrum,
   nonDelaunayEdges,
+  parseObj,
   plane,
   saddle,
   spectralDimension,
   heatTrace,
   sphericalCap,
   squareNeumannHeatTrace,
+  validateEdgeLengths,
   vertexAreas,
   vertexCurvature,
+  type KnownCurvature,
   type Surface,
-  type TriangleMesh,
+  TriangleMesh,
 } from '../core/index.ts';
 
 interface Grid {
@@ -38,19 +43,34 @@ interface Grid {
   readonly seed: number;
 }
 
-export type SurfaceSpec =
+export type GeneratedSpec =
   | ({ readonly kind: 'plane' } & Grid)
   | ({ readonly kind: 'bump'; readonly height: number; readonly width: number } & Grid)
   | ({ readonly kind: 'saddle'; readonly bend: number } & Grid)
   | ({ readonly kind: 'cap'; readonly radius: number } & Grid)
   | { readonly kind: 'cone'; readonly rings: number; readonly deficit: number };
 
-export type SurfaceKind = SurfaceSpec['kind'];
+export interface MeshSpec {
+  readonly kind: 'mesh';
+  readonly name: string;
+  /** The text of an OBJ file. */
+  readonly obj: string;
+}
 
-/** 'input' computes on the mesh as generated; 'delaunay' on its intrinsic Delaunay triangulation. */
+export type SurfaceSpec = GeneratedSpec | MeshSpec;
+
+export type GeneratedKind = GeneratedSpec['kind'];
+
+/**
+ * Largest mesh accepted from a file. At this size the lowest eigenvalues take
+ * tens of seconds and the factorizations hold tens of millions of numbers.
+ */
+export const MESH_VERTEX_LIMIT = 20_000;
+
+/** 'input' computes on the mesh as given; 'delaunay' on its intrinsic Delaunay triangulation. */
 export type Triangulation = 'input' | 'delaunay';
 
-export const PRESETS: Readonly<Record<SurfaceKind, { label: string; spec: SurfaceSpec }>> = {
+export const PRESETS: Readonly<Record<GeneratedKind, { label: string; spec: GeneratedSpec }>> = {
   bump: {
     label: 'Gaussian bump',
     spec: { kind: 'bump', resolution: 24, jitter: 0, seed: 1, height: 0.6, width: 0.45 },
@@ -70,7 +90,26 @@ export const PRESETS: Readonly<Record<SurfaceKind, { label: string; spec: Surfac
 /** The cone has twice as many vertices around as rings outwards. */
 export const coneSectors = (rings: number): number => 2 * rings;
 
-export function createSurface(spec: SurfaceSpec): Surface {
+export const surfaceLabel = (spec: SurfaceSpec): string =>
+  spec.kind === 'mesh' ? spec.name : PRESETS[spec.kind].label;
+
+/** A surface whose smooth original, and so its exact curvature, may be unknown. */
+type ModelSurface = Omit<Surface, 'exact'> & { readonly exact: KnownCurvature | null };
+
+function surfaceFromObj(obj: string): ModelSurface {
+  const { positions, faces } = parseObj(obj);
+  const vertexCount = positions.length / 3;
+  if (faces.length === 0) throw new RangeError('the file has no faces');
+  if (vertexCount > MESH_VERTEX_LIMIT) {
+    throw new RangeError(`the mesh has ${vertexCount} vertices; the limit is ${MESH_VERTEX_LIMIT}`);
+  }
+  const mesh = TriangleMesh.fromFaces(vertexCount, faces);
+  const lengths = edgeLengthsFromPositions(mesh, positions);
+  validateEdgeLengths(mesh, lengths);
+  return { mesh, lengths, positions, lengthsMatchPositions: true, exact: null };
+}
+
+export function createSurface(spec: SurfaceSpec): ModelSurface {
   switch (spec.kind) {
     case 'plane':
       return plane(spec);
@@ -82,10 +121,12 @@ export function createSurface(spec: SurfaceSpec): Surface {
       return sphericalCap(spec);
     case 'cone':
       return cone({ deficit: spec.deficit, rings: spec.rings, sectors: coneSectors(spec.rings) });
+    case 'mesh':
+      return surfaceFromObj(spec.obj);
   }
 }
 
-/** What the viewport draws: always the mesh as generated, whichever triangulation is computed on. */
+/** What the viewport draws: always the mesh as given, whichever triangulation is computed on. */
 export interface Drawing {
   readonly positions: Float64Array;
   readonly faces: Uint32Array;
@@ -93,6 +134,8 @@ export interface Drawing {
   readonly edges: Uint32Array;
   /** False for the cone: its lengths are exact for the intrinsic cone, its positions only a picture. */
   readonly lengthsMatchPositions: boolean;
+  /** The built-in surfaces are heights over the xy plane; modelling tools write OBJ with y up. */
+  readonly upAxis: 'y' | 'z';
 }
 
 /** Per-vertex values. NaN marks vertices where a quantity is not defined. */
@@ -101,7 +144,7 @@ export interface Fields {
   readonly angleDefect: Float64Array;
   /** Angle defect divided by the vertex area; NaN on the boundary. */
   readonly gaussian: Float64Array;
-  /** Gaussian curvature of the smooth surface; NaN on the boundary and at a cone's apex. */
+  /** Gaussian curvature of the smooth surface; NaN where it is not known. */
   readonly exact: Float64Array;
   /** gaussian − exact. */
   readonly error: Float64Array;
@@ -133,8 +176,8 @@ export interface Summary {
   readonly maxCurvatureError: number;
   readonly rmsCurvatureError: number;
   /** Cone only: the apex defect computed and prescribed. */
+  readonly exactKnown: boolean;
   readonly apex: { readonly computed: number; readonly exact: number } | null;
-  readonly spectrumAvailable: boolean;
   /** Wall-clock milliseconds of each stage, as measured in this run. */
   readonly timings: {
     readonly generate: number;
@@ -144,8 +187,10 @@ export interface Summary {
 }
 
 export interface SpectrumData {
-  /** All eigenvalues of L φ = λ M φ, ascending. */
+  /** Eigenvalues of L φ = λ M φ, ascending. */
   readonly values: Float64Array;
+  /** False when `values` holds only the lowest eigenvalues. */
+  readonly complete: boolean;
   /** The first eigenfunctions, M-orthonormal. */
   readonly vectors: Float64Array[];
   readonly area: number;
@@ -161,6 +206,8 @@ export interface SpectrumData {
 }
 
 export const EIGENFUNCTIONS_KEPT = 16;
+/** Eigenvalues computed on a mesh too large for the dense solver. */
+export const LOWEST_EIGENVALUES = 64;
 const HEAT_SAMPLES = 61;
 
 export class Session {
@@ -201,9 +248,9 @@ export class Session {
     const gaussian = gaussianCurvature(mesh, angleDefect, area);
     const boundary = Uint8Array.from({ length: n }, (_, v) => Number(mesh.isBoundaryVertex(v)));
     const exact = new Float64Array(n).fill(NaN);
-    if (surface.exact.kind === 'pointwise') {
+    if (surface.exact?.kind === 'pointwise') {
       for (let v = 0; v < n; v++) if (boundary[v] === 0) exact[v] = surface.exact.gaussian[v];
-    } else {
+    } else if (surface.exact?.kind === 'cone') {
       for (let v = 0; v < n; v++) if (boundary[v] === 0 && v !== surface.exact.apex) exact[v] = 0;
     }
     const error = Float64Array.from(gaussian, (k, v) => k - exact[v]);
@@ -225,6 +272,7 @@ export class Session {
       faces: Uint32Array.from(input.halfedgeVertex),
       edges: drawEdges,
       lengthsMatchPositions: surface.lengthsMatchPositions,
+      upAxis: spec.kind === 'mesh' ? 'y' : 'z',
     };
     this.fields = {
       angleDefect,
@@ -255,14 +303,14 @@ export class Session {
       nonDelaunayInput,
       flips: flipped?.flips ?? 0,
       nonDelaunay: flipped === null ? nonDelaunayInput : nonDelaunayEdges(mesh, lengths).length,
-      smallestCotanWeight: Math.min(...cotanWeights(mesh, lengths)),
+      smallestCotanWeight: cotanWeights(mesh, lengths).reduce((a, b) => Math.min(a, b)),
       maxCurvatureError: worst,
       rmsCurvatureError: compared === 0 ? 0 : Math.sqrt(squares / compared),
+      exactKnown: surface.exact !== null,
       apex:
-        surface.exact.kind === 'cone'
+        surface.exact?.kind === 'cone'
           ? { computed: angleDefect[surface.exact.apex], exact: surface.exact.apexDefect }
           : null,
-      spectrumAvailable: n <= DENSE_EIGEN_LIMIT,
       timings: { generate, flip, curvature },
     };
   }
@@ -273,20 +321,26 @@ export class Session {
     return this.heat.distance(sources);
   }
 
-  /** Full spectrum by a dense eigensolve; cached. Throws RangeError above DENSE_EIGEN_LIMIT vertices. */
+  /** The full spectrum up to DENSE_EIGEN_LIMIT vertices, the lowest eigenvalues beyond; cached. */
   spectrum(): SpectrumData {
     if (this.spectrumCache !== null) return this.spectrumCache;
     const start = performance.now();
     const { mesh, lengths, summary } = this;
     const n = mesh.vertexCount;
-    const { values, vectors } = laplacianSpectrum(
-      cotanLaplacian(mesh, lengths),
-      vertexAreas(mesh, lengths, 'barycentric'),
-    );
+    const stiffness = cotanLaplacian(mesh, lengths);
+    const mass = vertexAreas(mesh, lengths, 'barycentric');
+    const complete = n <= DENSE_EIGEN_LIMIT;
+    const { values, vectors } = complete
+      ? laplacianSpectrum(stiffness, mass)
+      : lowestSpectrum(stiffness, mass, LOWEST_EIGENVALUES);
 
     // From a quarter of the squared edge length (below it the mesh resolves
-    // nothing) to the area (beyond it only the constant mode is left).
-    const first = 0.25 * summary.meanEdgeLength ** 2;
+    // nothing) to the area (beyond it only the constant mode is left). Without
+    // the upper eigenvalues, start where they no longer matter: by Weyl's law
+    // the terms left out are a fraction exp(−λt) of the trace, for the last λ
+    // computed, and that is 6e-6 at t = 12/λ.
+    const resolved = 0.25 * summary.meanEdgeLength ** 2;
+    const first = complete ? resolved : Math.max(resolved, 12 / values[values.length - 1]);
     const times = Float64Array.from(
       { length: HEAT_SAMPLES },
       (_, k) => first * (summary.area / first) ** (k / (HEAT_SAMPLES - 1)),
@@ -296,6 +350,7 @@ export class Session {
     const exactLog = (t: number) => Math.log(squareNeumannHeatTrace(t, 2));
     this.spectrumCache = {
       values,
+      complete,
       vectors: Array.from({ length: Math.min(EIGENFUNCTIONS_KEPT, n) }, (_, k) =>
         vectors.slice(k * n, (k + 1) * n),
       ),

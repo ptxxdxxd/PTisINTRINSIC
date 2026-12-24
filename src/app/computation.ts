@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ComputeClient } from './client.ts';
 import type { FieldId } from './fields.ts';
 import { PRESETS, type SpectrumData, type SurfaceSpec, type Triangulation } from './model.ts';
@@ -23,6 +23,8 @@ export function useComputation(field: FieldId) {
   const [job, setJob] = useState<Job>({ spec: PRESETS.bump.spec, triangulation: 'input' });
   const [result, setResult] = useState<{ job: Job; built: Built } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [failedJob, setFailedJob] = useState<Job | null>(null);
+  const latestOpen = useRef(0);
   const [sources, setSources] = useState<readonly number[]>([]);
   const [distance, setDistance] = useState<{ built: Built; values: Float64Array } | null>(null);
   const [spectrum, setSpectrum] = useState<{ built: Built; data: SpectrumData } | null>(null);
@@ -30,13 +32,32 @@ export function useComputation(field: FieldId) {
   const [pending, setPending] = useState(0);
 
   const built = result?.built ?? null;
-  const building = result?.job !== job && problem === null;
+  const building = result?.job !== job && failedJob !== job;
 
   /** A new surface or triangulation invalidates everything picked or computed on the old one. */
   const startJob = (next: Job) => {
+    latestOpen.current++;
+    setProblem(null);
     setJob(next);
     setSources([]);
     setSpectrumBusy(false);
+  };
+
+  const report = (error: unknown) => {
+    setProblem(message(error));
+  };
+
+  /** Reads an OBJ file and computes on it, unless another surface is chosen in the meantime. */
+  const openMesh = (name: string, read: () => Promise<string>) => {
+    const request = ++latestOpen.current;
+    setPending((count) => count + 1);
+    read()
+      .finally(() => {
+        setPending((count) => count - 1);
+      })
+      .then((obj) => {
+        if (request === latestOpen.current) startJob({ ...job, spec: { kind: 'mesh', name, obj } });
+      }, report);
   };
 
   const measureFrom = (target: Built, next: readonly number[]) => {
@@ -47,15 +68,10 @@ export function useComputation(field: FieldId) {
       .finally(() => {
         setPending((count) => count - 1);
       })
-      .then(
-        (values) => {
-          setDistance({ built: target, values });
-          setProblem(null);
-        },
-        (error: unknown) => {
-          setProblem(message(error));
-        },
-      );
+      .then((values) => {
+        setDistance({ built: target, values });
+        setProblem(null);
+      }, report);
   };
 
   const computeSpectrum = (target: Built) => {
@@ -72,7 +88,7 @@ export function useComputation(field: FieldId) {
           setSpectrumBusy(false);
         },
         (error: unknown) => {
-          setProblem(message(error));
+          report(error);
           setSpectrumBusy(false);
         },
       );
@@ -82,7 +98,7 @@ export function useComputation(field: FieldId) {
   // surface arrives, compute them again rather than leave the view empty.
   const refreshView = useEffectEvent((target: Built) => {
     if (field === 'distance') measureFrom(target, [Math.floor(target.summary.vertices / 2)]);
-    if (field === 'eigen' && target.summary.spectrumAvailable) computeSpectrum(target);
+    if (field === 'eigen') computeSpectrum(target);
   });
 
   useEffect(() => {
@@ -97,7 +113,9 @@ export function useComputation(field: FieldId) {
           refreshView(next);
         },
         (error: unknown) => {
-          if (current) setProblem(message(error));
+          if (!current) return;
+          setFailedJob(job);
+          report(error);
         },
       );
     return () => {
@@ -111,13 +129,14 @@ export function useComputation(field: FieldId) {
     building,
     busy: building || pending > 0,
     problem,
-    /** The kind of surface on screen, which lags the controls while a new one computes. */
-    shownKind: result?.job.spec.kind ?? job.spec.kind,
+    /** The surface on screen, which lags the controls while a new one computes. */
+    shownSpec: result?.job.spec ?? job.spec,
     sources,
     distance: built !== null && distance?.built === built ? distance.values : null,
     spectrum: built !== null && spectrum?.built === built ? spectrum.data : null,
     spectrumBusy,
     startJob,
+    openMesh,
     measureFrom,
     computeSpectrum,
   };

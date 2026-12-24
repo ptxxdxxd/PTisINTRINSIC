@@ -1,16 +1,25 @@
-import type { ReactNode } from 'react';
-import { toCsv, toObj, toVtk, type ExportField, type ExportMesh } from '../core/index.ts';
+import { useRef, type ReactNode } from 'react';
+import {
+  DENSE_EIGEN_LIMIT,
+  toCsv,
+  toObj,
+  toVtk,
+  type ExportField,
+  type ExportMesh,
+} from '../core/index.ts';
 import { CountingChart, DimensionChart } from './Charts.tsx';
 import { FIELDS, type FieldId } from './fields.ts';
 import { download, formatMilliseconds, formatNumber } from './format.ts';
 import {
   EIGENFUNCTIONS_KEPT,
+  LOWEST_EIGENVALUES,
   PRESETS,
   coneSectors,
   type Fields,
+  type GeneratedKind,
+  type GeneratedSpec,
   type SpectrumData,
   type Summary,
-  type SurfaceKind,
   type SurfaceSpec,
 } from './model.ts';
 
@@ -42,19 +51,39 @@ function Slider(props: {
   );
 }
 
+const SPOT = 'Spot';
+const readSpot = () => import('../../models/spot.obj?raw').then((module) => module.default);
+
+/** An OBJ file of the largest mesh accepted is a few megabytes, even with normals and textures. */
+const LARGEST_FILE = 20_000_000;
+
+async function readFile(file: File): Promise<string> {
+  if (file.size > LARGEST_FILE) {
+    throw new Error(
+      `${file.name} is ${Math.round(file.size / 1e6)} MB; the limit is ${LARGEST_FILE / 1e6} MB`,
+    );
+  }
+  return file.text();
+}
+
 export function SurfaceControls(props: {
   spec: SurfaceSpec;
-  onChange: (spec: SurfaceSpec) => void;
+  onChange: (spec: GeneratedSpec) => void;
+  onOpen: (name: string, read: () => Promise<string>) => void;
 }) {
-  const { spec, onChange } = props;
+  const { spec, onChange, onOpen } = props;
+  const fileInput = useRef<HTMLInputElement>(null);
+  const ownFile = spec.kind === 'mesh' && spec.name !== SPOT;
   return (
     <>
       <label className="field">
         <span className="visually-hidden">Surface</span>
         <select
-          value={spec.kind}
+          value={ownFile ? 'file' : spec.kind === 'mesh' ? 'spot' : spec.kind}
           onChange={(event) => {
-            onChange(PRESETS[event.target.value as SurfaceKind].spec);
+            const choice = event.target.value;
+            if (choice === 'spot') onOpen(SPOT, readSpot);
+            else onChange(PRESETS[choice as GeneratedKind].spec);
           }}
         >
           {Object.entries(PRESETS).map(([kind, preset]) => (
@@ -62,8 +91,38 @@ export function SurfaceControls(props: {
               {preset.label}
             </option>
           ))}
+          <option value="spot">Spot, a cow by Keenan Crane</option>
+          {ownFile && <option value="file">{spec.name}</option>}
         </select>
       </label>
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".obj"
+        aria-label="OBJ file"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file !== undefined) onOpen(file.name, () => readFile(file));
+          // So that choosing the same file again, after editing it, is a change.
+          event.target.value = '';
+        }}
+      />
+      <button type="button" onClick={() => fileInput.current?.click()}>
+        Open an OBJ file…
+      </button>
+      {spec.kind !== 'mesh' && <GeneratedControls spec={spec} onChange={onChange} />}
+    </>
+  );
+}
+
+function GeneratedControls(props: {
+  spec: GeneratedSpec;
+  onChange: (spec: GeneratedSpec) => void;
+}) {
+  const { spec, onChange } = props;
+  return (
+    <>
       {spec.kind === 'cone' ? (
         <>
           <Slider
@@ -198,24 +257,26 @@ export function Readouts({ summary }: { summary: Summary }) {
           mesh connectivity and each triangle&rsquo;s angle sum, not the individual angles.
         </p>
       </section>
-      <section aria-labelledby="accuracy">
-        <h2 id="accuracy">Against the exact surface</h2>
-        <dl>
-          {summary.apex !== null && (
-            <Row label="Apex defect, computed / prescribed" id="apex">
-              {summary.apex.computed.toFixed(12)} / {summary.apex.exact.toFixed(12)}
+      {summary.exactKnown && (
+        <section aria-labelledby="accuracy">
+          <h2 id="accuracy">Against the exact surface</h2>
+          <dl>
+            {summary.apex !== null && (
+              <Row label="Apex defect, computed / prescribed" id="apex">
+                {summary.apex.computed.toFixed(12)} / {summary.apex.exact.toFixed(12)}
+              </Row>
+            )}
+            <Row label="Largest curvature error" id="max-error" value={summary.maxCurvatureError}>
+              {formatNumber(summary.maxCurvatureError)}
             </Row>
-          )}
-          <Row label="Largest curvature error" id="max-error" value={summary.maxCurvatureError}>
-            {formatNumber(summary.maxCurvatureError)}
-          </Row>
-          <Row label="Root-mean-square error">{formatNumber(summary.rmsCurvatureError)}</Row>
-        </dl>
-        <p className="note">
-          Pointwise curvature converges on regular meshes only. Add jitter and the error stops
-          shrinking with resolution.
-        </p>
-      </section>
+            <Row label="Root-mean-square error">{formatNumber(summary.rmsCurvatureError)}</Row>
+          </dl>
+          <p className="note">
+            Pointwise curvature converges on regular meshes only. Add jitter and the error stops
+            shrinking with resolution.
+          </p>
+        </section>
+      )}
       <section aria-labelledby="mesh">
         <h2 id="mesh">Mesh</h2>
         <dl>
@@ -223,7 +284,7 @@ export function Readouts({ summary }: { summary: Summary }) {
             {summary.vertices} / {summary.edges} / {summary.faces}
           </Row>
           <Row label="Area">{formatNumber(summary.area)}</Row>
-          <Row label="Non-Delaunay edges as generated" id="non-delaunay-input">
+          <Row label="Non-Delaunay edges as given" id="non-delaunay-input">
             {summary.nonDelaunayInput}
           </Row>
           <Row label="Flips made / non-Delaunay edges left" id="flips" value={summary.flips}>
@@ -249,9 +310,10 @@ export function Readouts({ summary }: { summary: Summary }) {
 export function Inspector(props: {
   vertex: number | null;
   fields: Fields;
+  exactKnown: boolean;
   distance: Float64Array | null;
 }) {
-  const { vertex, fields, distance } = props;
+  const { vertex, fields, exactKnown, distance } = props;
   if (vertex === null || vertex >= fields.area.length) {
     return <p className="note">Click the surface to inspect a vertex.</p>;
   }
@@ -264,7 +326,7 @@ export function Inspector(props: {
       <Row label="Neighbours">{fields.degree[vertex]}</Row>
       <Row label="Angle defect">{formatNumber(fields.angleDefect[vertex])}</Row>
       <Row label="Gaussian curvature">{formatNumber(fields.gaussian[vertex])}</Row>
-      <Row label="Exact curvature">{formatNumber(fields.exact[vertex])}</Row>
+      {exactKnown && <Row label="Exact curvature">{formatNumber(fields.exact[vertex])}</Row>}
       <Row label="Vertex area">{formatNumber(fields.area[vertex])}</Row>
       {distance !== null && <Row label="Distance">{formatNumber(distance[vertex])}</Row>}
     </dl>
@@ -272,7 +334,7 @@ export function Inspector(props: {
 }
 
 export function SpectrumPanel(props: {
-  summary: Summary;
+  vertices: number;
   spectrum: SpectrumData | null;
   busy: boolean;
   onCompute: () => void;
@@ -280,21 +342,15 @@ export function SpectrumPanel(props: {
   onMode: (mode: number) => void;
   showMode: boolean;
 }) {
-  const { summary, spectrum } = props;
-  if (!summary.spectrumAvailable) {
-    return (
-      <p className="note">
-        The eigenvalues come from a dense solve, limited to 1,100 vertices. This mesh has{' '}
-        {summary.vertices}.
-      </p>
-    );
-  }
+  const { vertices, spectrum } = props;
   if (spectrum === null) {
     return (
       <>
         <p className="note">
-          All {summary.vertices} eigenvalues of the Laplacian, by a dense symmetric eigensolve. It
-          can take several seconds on the larger meshes; the time is reported.
+          {vertices <= DENSE_EIGEN_LIMIT
+            ? `All ${vertices} eigenvalues of the Laplacian, by a dense symmetric eigensolve.`
+            : `The ${LOWEST_EIGENVALUES} lowest eigenvalues of the Laplacian, by a sparse block Lanczos method. All ${vertices} would take a dense solve, which is limited to ${DENSE_EIGEN_LIMIT} vertices.`}{' '}
+          It can take several seconds on the larger meshes; the time is reported.
         </p>
         <button type="button" onClick={props.onCompute} disabled={props.busy}>
           {props.busy ? 'Computing…' : 'Compute spectrum'}
@@ -305,8 +361,9 @@ export function SpectrumPanel(props: {
   return (
     <>
       <p className="note" data-testid="spectrum-summary">
-        {spectrum.values.length} eigenvalues in {formatMilliseconds(spectrum.milliseconds)}. The
-        first is {formatNumber(spectrum.values[0])} (constants); the next three are{' '}
+        {spectrum.complete ? 'All' : 'The lowest'} {spectrum.values.length} eigenvalues in{' '}
+        {formatMilliseconds(spectrum.milliseconds)}. The first is {formatNumber(spectrum.values[0])}{' '}
+        (constants); the next three are{' '}
         {[1, 2, 3].map((k) => formatNumber(spectrum.values[k])).join(', ')}.
       </p>
       {props.showMode && (
@@ -328,6 +385,8 @@ export function SpectrumPanel(props: {
 
 export function ColourControls(props: {
   field: FieldId;
+  /** Whether the smooth surface's curvature is known, so the views comparing with it exist. */
+  exactKnown: boolean;
   onField: (field: FieldId) => void;
   sources: readonly number[];
   /** Vertices of the surface on screen, or null while the first one computes. */
@@ -351,11 +410,13 @@ export function ColourControls(props: {
             props.onField(event.target.value as FieldId);
           }}
         >
-          {Object.entries(FIELDS).map(([id, { label }]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
+          {Object.entries(FIELDS)
+            .filter(([id]) => props.exactKnown || (id !== 'exact' && id !== 'error'))
+            .map(([id, { label }]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
         </select>
       </label>
       <p className="note">{FIELDS[field].note}</p>

@@ -49,6 +49,14 @@ const show = (value: unknown): string => {
   return Array.isArray(value) ? 'an array' : 'an object';
 };
 
+function stringField(message: Message, name: string, where: string): string {
+  const value = own(message, name);
+  if (typeof value !== 'string') {
+    throw new TypeError(`${where}.${name} must be a string, got ${show(value)}`);
+  }
+  return value;
+}
+
 function numberField(message: Message, name: string, where: string): number {
   const value = own(message, name);
   if (typeof value !== 'number') {
@@ -59,7 +67,8 @@ function numberField(message: Message, name: string, where: string): number {
 
 /**
  * The surface spec rebuilt from the fields its kind uses, so nothing else in the message
- * travels on. The numbers' ranges are checked by the surface constructors in `src/core`.
+ * travels on. The numbers' ranges are checked by the surface constructors in `src/core`, and the
+ * text of a mesh by `parseObj`.
  */
 function parseSpec(value: unknown): SurfaceSpec {
   if (!isMessage(value)) throw new TypeError(`request.spec must be an object, got ${show(value)}`);
@@ -81,9 +90,15 @@ function parseSpec(value: unknown): SurfaceSpec {
       return { kind, ...grid(), radius: number('radius') };
     case 'cone':
       return { kind, rings: number('rings'), deficit: number('deficit') };
+    case 'mesh':
+      return {
+        kind,
+        name: stringField(value, 'name', 'request.spec'),
+        obj: stringField(value, 'obj', 'request.spec'),
+      };
     default:
       throw new TypeError(
-        `request.spec.kind must be plane, bump, saddle, cap or cone, got ${show(kind)}`,
+        `request.spec.kind must be plane, bump, saddle, cap, cone or mesh, got ${show(kind)}`,
       );
   }
 }

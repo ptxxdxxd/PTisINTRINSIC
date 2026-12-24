@@ -127,6 +127,69 @@ test('tapping the surface on a touch screen inspects a vertex', async ({ page, h
   expect(problems).toEqual([]);
 });
 
+test('the sample model gets every field, with the low end of its spectrum', async ({ page }) => {
+  test.setTimeout(120_000);
+  const problems = await open(page);
+  // A view that compares with an exact curvature has nothing to show for a model.
+  await fieldSelect(page).selectOption('error');
+  await surfaceSelect(page).selectOption('spot');
+  await expect(page.getByTestId('counts')).toHaveAttribute('data-value', '2930');
+  await expect(status(page)).toHaveText('Ready');
+  await expect(fieldSelect(page)).toHaveValue('gaussian');
+  await expect(page.getByTestId('max-error')).toHaveCount(0);
+  await expect(fieldSelect(page).locator('option')).toHaveCount(5);
+  // Closed: curvature is defined at every vertex and adds up to 4π.
+  await expect(canvas(page)).toHaveAttribute('data-defined', '2930');
+  await expect(page.getByTestId('total-curvature')).toHaveText(/^12\.5663706143/);
+
+  for (const field of ['distance', 'eigen']) {
+    await fieldSelect(page).selectOption(field);
+    await expect(status(page)).toHaveText('Ready', { timeout: 60_000 });
+    await expect(canvas(page)).toHaveAttribute('data-defined', '2930');
+  }
+  await expect(page.getByTestId('spectrum-summary')).toContainText('The lowest 64 eigenvalues in');
+
+  const box = await canvas(page).boundingBox();
+  if (box === null) throw new Error('canvas has no box');
+  await canvas(page).click({ position: { x: box.width / 2, y: box.height / 2 } });
+  await expect(page.getByTestId('inspector')).toBeVisible();
+  await expect(page.getByTestId('inspector')).not.toContainText('Exact');
+  expect(problems).toEqual([]);
+});
+
+test('an OBJ file opens, and a bad one says what is wrong and leaves the page working', async ({
+  page,
+}) => {
+  const problems = await open(page);
+  const file = (name: string, text: string) => ({
+    name,
+    mimeType: 'text/plain',
+    buffer: Buffer.from(text),
+  });
+  const input = page.getByLabel('OBJ file', { exact: true });
+  const corners = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n';
+  await input.setInputFiles(
+    file('würfelecke.obj', `${corners}f 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`),
+  );
+  await expect(page.getByTestId('counts')).toHaveText('4 / 6 / 4');
+  await expect(surfaceSelect(page).locator('option:checked')).toHaveText('würfelecke.obj');
+  await expect(status(page)).toHaveText('Ready');
+
+  await input.setInputFiles(file('broken.obj', `${corners}f 1 2 7\n`));
+  await expect(status(page)).toHaveText(
+    'Error: line 5: corner "7" is not one of the 4 vertices before it',
+  );
+  // The last good surface is still there to work with.
+  await fieldSelect(page).selectOption('distance');
+  await expect(status(page)).toHaveText('Ready');
+  await expect(canvas(page)).toHaveAttribute('data-defined', '4');
+
+  await surfaceSelect(page).selectOption('cone');
+  await expect(status(page)).toHaveText('Ready');
+  await expect(page.getByTestId('apex')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('exports download files with the mesh on screen', async ({ page }) => {
   const problems = await open(page);
   const vertices = await value(page, 'counts');

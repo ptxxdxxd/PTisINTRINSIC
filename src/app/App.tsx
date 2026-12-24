@@ -4,7 +4,7 @@ import { cssGradient } from './colormap.ts';
 import { useComputation, type Job } from './computation.ts';
 import { FIELDS, contourStep, fieldRange, type FieldId } from './fields.ts';
 import { formatNumber } from './format.ts';
-import { PRESETS } from './model.ts';
+import { surfaceLabel } from './model.ts';
 import {
   ColourControls,
   ExportButtons,
@@ -35,18 +35,20 @@ export function App() {
     setSelected(null);
   };
 
+  const openMesh = (name: string, read: () => Promise<string>) => {
+    // A mesh from a file has no exact curvature to show.
+    if (field === 'exact' || field === 'error') setField('gaussian');
+    setSelected(null);
+    computation.openMesh(name, read);
+  };
+
   const chooseField = (next: FieldId) => {
     setField(next);
     if (built === null || building) return;
     if (next === 'distance' && sources.length === 0) {
       measureFrom(built, [Math.floor(built.summary.vertices / 2)]);
     }
-    if (
-      next === 'eigen' &&
-      spectrumData === null &&
-      !computation.spectrumBusy &&
-      built.summary.spectrumAvailable
-    ) {
+    if (next === 'eigen' && spectrumData === null && !computation.spectrumBusy) {
       computeSpectrum(built);
     }
   };
@@ -77,18 +79,20 @@ export function App() {
     const { fields } = target;
     const list: ExportField[] = [
       { name: 'gaussian_curvature', values: fields.gaussian },
-      { name: 'exact_curvature', values: fields.exact },
       { name: 'angle_defect', values: fields.angleDefect },
       { name: 'vertex_area', values: fields.area },
     ];
+    if (target.summary.exactKnown) {
+      list.splice(1, 0, { name: 'exact_curvature', values: fields.exact });
+    }
     if (distanceValues !== null) list.push({ name: 'geodesic_distance', values: distanceValues });
     if (spectrumData !== null) {
       list.push({ name: `eigenfunction_${mode}`, values: spectrumData.vectors[mode] });
     }
     return list;
   };
-  const shown = computation.shownKind;
-  const title = `PTisINTRINSIC: ${PRESETS[shown].label}, ${built?.summary.vertices ?? 0} vertices`;
+  const shown = computation.shownSpec;
+  const title = `PTisINTRINSIC: ${surfaceLabel(shown)}, ${built?.summary.vertices ?? 0} vertices`;
 
   return (
     <div className="app">
@@ -113,8 +117,8 @@ export function App() {
               sources={field === 'distance' ? sources : []}
               selected={selected}
               onPick={pickVertex}
-              viewKey={shown}
-              description={`${PRESETS[shown].label} coloured by ${info.label.toLowerCase()}. Click a vertex to inspect it.`}
+              viewKey={shown.kind === 'mesh' ? `${shown.name} ${shown.obj.length}` : shown.kind}
+              description={`${surfaceLabel(shown)} coloured by ${info.label.toLowerCase()}. Click a vertex to inspect it.`}
             />
           </Suspense>
         )}
@@ -138,8 +142,8 @@ export function App() {
         )}
         {built !== null && built.summary.flips > 0 && (
           <p className="note">
-            Drawn: the mesh as generated. Computed on: its intrinsic Delaunay triangulation, which
-            has the same vertices and the same surface but {built.summary.flips} edges re-routed.
+            Drawn: the mesh as given. Computed on: its intrinsic Delaunay triangulation, which has
+            the same vertices and the same surface but {built.summary.flips} edges re-routed.
           </p>
         )}
       </main>
@@ -152,6 +156,7 @@ export function App() {
             onChange={(spec) => {
               startJob({ ...job, spec });
             }}
+            onOpen={openMesh}
           />
           <label className="check">
             <input
@@ -169,6 +174,7 @@ export function App() {
           <h2 id="colour">Colour by</h2>
           <ColourControls
             field={field}
+            exactKnown={built?.summary.exactKnown ?? true}
             onField={chooseField}
             sources={sources}
             vertexCount={built?.summary.vertices ?? null}
@@ -187,13 +193,18 @@ export function App() {
           <>
             <section aria-labelledby="inspector">
               <h2 id="inspector">Vertex</h2>
-              <Inspector vertex={selected} fields={built.fields} distance={distanceValues} />
+              <Inspector
+                vertex={selected}
+                fields={built.fields}
+                exactKnown={built.summary.exactKnown}
+                distance={distanceValues}
+              />
             </section>
             <Readouts summary={built.summary} />
             <section aria-labelledby="spectrum">
               <h2 id="spectrum">Spectrum</h2>
               <SpectrumPanel
-                summary={built.summary}
+                vertices={built.summary.vertices}
                 spectrum={spectrumData}
                 busy={computation.spectrumBusy}
                 onCompute={() => {

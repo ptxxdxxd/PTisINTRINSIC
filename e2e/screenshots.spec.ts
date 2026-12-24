@@ -9,6 +9,8 @@ import { expect, test } from '@playwright/test';
 import { fieldSelect, open, status, surfaceSelect } from './support/page.ts';
 
 const SHOTS = [
+  { name: 'spot-distance', surface: 'spot', field: 'distance', delaunay: true },
+  { name: 'spot-eigenfunction', surface: 'spot', field: 'eigen', delaunay: true },
   { name: 'bump-curvature', surface: 'bump', field: 'gaussian', delaunay: false },
   { name: 'saddle-distance', surface: 'saddle', field: 'distance', delaunay: false },
   { name: 'cap-distance-delaunay', surface: 'cap', field: 'distance', delaunay: true },

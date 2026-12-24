@@ -5,3 +5,4 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 models/spot.obj is "Spot" by Keenan Crane, dedicated to the public domain under
 CC0 1.0: https://www.cs.cmu.edu/~kmcrane/Projects/ModelRepository/
+Its texture coordinates are removed and it is turned to face the other way.

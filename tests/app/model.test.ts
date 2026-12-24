@@ -1,25 +1,31 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { colorAt, colorRamp, cssGradient } from '../../src/app/colormap.ts';
 import { FIELDS, contourStep, fieldRange } from '../../src/app/fields.ts';
 import {
   EIGENFUNCTIONS_KEPT,
+  LOWEST_EIGENVALUES,
+  MESH_VERTEX_LIMIT,
   PRESETS,
   Session,
   coneSectors,
   createSurface,
+  surfaceLabel,
   weylCount,
-  type SurfaceKind,
+  type GeneratedKind,
 } from '../../src/app/model.ts';
 import { ComputeService, parseRequest } from '../../src/app/protocol.ts';
 import {
+  DENSE_EIGEN_LIMIT,
   cotanLaplacian,
   laplacianSpectrum,
   squareNeumannHeatTrace,
+  toObj,
   vertexAreas,
 } from '../../src/core/index.ts';
 
-const kinds = Object.keys(PRESETS) as SurfaceKind[];
-const small = (kind: SurfaceKind) => {
+const kinds = Object.keys(PRESETS) as GeneratedKind[];
+const small = (kind: GeneratedKind) => {
   const spec = PRESETS[kind].spec;
   return spec.kind === 'cone' ? { ...spec, rings: 6 } : { ...spec, resolution: 8 };
 };
@@ -38,7 +44,7 @@ describe('Session', () => {
       expect(summary.boundaryLoops).toBe(1);
       expect(Math.abs(summary.gaussBonnetResidual)).toBeLessThan(1e-10);
       expect(summary.totalCurvature).toBeCloseTo(2 * Math.PI, 9);
-      expect(summary.spectrumAvailable).toBe(true);
+      expect(summary.exactKnown).toBe(true);
       for (let v = 0; v < n; v++) {
         // Pointwise curvature exists exactly at interior vertices.
         expect(Number.isNaN(fields.gaussian[v])).toBe(fields.boundary[v] === 1);
@@ -151,10 +157,77 @@ describe('Session', () => {
     expect(curved.exactDimension).toBeNull();
   });
 
-  it('refuses a spectrum beyond the dense limit', () => {
+  it('computes the low end of the spectrum beyond the dense limit', () => {
     const big = new Session({ kind: 'plane', resolution: 34, jitter: 0, seed: 1 }, 'input');
-    expect(big.summary.spectrumAvailable).toBe(false);
-    expect(() => big.spectrum()).toThrow(RangeError);
+    expect(big.summary.vertices).toBeGreaterThan(DENSE_EIGEN_LIMIT);
+    const { complete, values, vectors, times, trace, exactTrace } = big.spectrum();
+    expect(complete).toBe(false);
+    expect(values).toHaveLength(LOWEST_EIGENVALUES);
+    expect(vectors).toHaveLength(EIGENFUNCTIONS_KEPT);
+    // The heat trace starts late enough for 64 of 1,225 eigenvalues to give it: what is
+    // left is the error of the mesh, under 2% at this resolution, and not of the cut.
+    expect(times[0]).toBeCloseTo(12 / values[LOWEST_EIGENVALUES - 1], 12);
+    for (let k = 0; k < times.length; k++) {
+      expect(Math.abs(trace[k] / (exactTrace?.[k] ?? NaN) - 1)).toBeLessThan(0.02);
+    }
+  });
+});
+
+describe('a mesh from a file', () => {
+  const mesh = (obj: string) => ({ kind: 'mesh', name: 'part.obj', obj }) as const;
+  const tetrahedron = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n';
+
+  it('is measured like a built-in surface, with no exact curvature to compare', () => {
+    const { summary, fields, drawing } = new Session(mesh(tetrahedron), 'input');
+    expect(summary).toMatchObject({ vertices: 4, faces: 4, eulerCharacteristic: 2, apex: null });
+    expect(summary.exactKnown).toBe(false);
+    expect(summary.totalCurvature).toBeCloseTo(4 * Math.PI, 12);
+    expect(fields.angleDefect[0]).toBeCloseTo(Math.PI / 2, 14);
+    expect(fields.exact.every(Number.isNaN)).toBe(true);
+    expect(summary.maxCurvatureError).toBe(0);
+    expect(drawing.upAxis).toBe('y');
+    expect(surfaceLabel(mesh(tetrahedron))).toBe('part.obj');
+    expect(surfaceLabel(PRESETS.cap.spec)).toBe('Spherical cap');
+  });
+
+  it('gives the same numbers for a built-in surface exported and opened again', () => {
+    const spec = small('saddle');
+    const original = createSurface(spec);
+    const obj = toObj(
+      { positions: original.positions, faces: original.mesh.halfedgeVertex },
+      'saddle',
+    );
+    const reopened = new Session(mesh(obj), 'delaunay');
+    const direct = new Session(spec, 'delaunay');
+    expect(reopened.fields.gaussian).toEqual(direct.fields.gaussian);
+    expect(reopened.distance([3])).toEqual(direct.distance([3]));
+  });
+
+  it('computes every quantity on the sample model', () => {
+    const obj = readFileSync(new URL('../../models/spot.obj', import.meta.url), 'utf8');
+    const session = new Session(mesh(obj), 'delaunay');
+    expect(session.summary.totalCurvature).toBeCloseTo(4 * Math.PI, 9);
+    expect(session.summary.nonDelaunay).toBe(0);
+    expect(session.distance([0]).every(Number.isFinite)).toBe(true);
+    expect(Math.abs(session.spectrum().values[0])).toBeLessThan(1e-10);
+    expect(session.spectrum().values[1]).toBeGreaterThan(1);
+  });
+
+  it.each([
+    ['no geometry', 'hello', /the file has no faces/],
+    ['points only', 'v 0 0 0\nv 1 0 0\nv 0 1 0\n', /the file has no faces/],
+    ['a vertex no face uses', `v 9 9 9\n${tetrahedron.replace(/\nf.*/g, '')}f 2 3 4\n`, /vertex 0/],
+    ['three faces on an edge', `${tetrahedron}v 2 2 2\nf 1 2 5\n`, /edge 0 -> 1 appears twice/],
+    ['a face with no area', 'v 0 0 0\nv 1 0 0\nv 2 0 0\nf 1 2 3\n', /face 0 is degenerate/],
+  ])('is refused when it has %s', (_, obj, message) => {
+    expect(() => new Session(mesh(obj), 'input')).toThrow(message);
+  });
+
+  it('is refused above the vertex limit', () => {
+    const obj = `${'v 0 0 0\n'.repeat(MESH_VERTEX_LIMIT + 1)}f 1 2 3\n`;
+    expect(() => new Session(mesh(obj), 'input')).toThrow(
+      'the mesh has 20001 vertices; the limit is 20000',
+    );
   });
 });
 
@@ -238,14 +311,20 @@ describe('parseRequest', () => {
     expect(parseRequest(message)).toEqual(message);
   });
 
+  it('passes a mesh build request through unchanged', () => {
+    const message = build({ kind: 'mesh', name: 'part.obj', obj: 'v 0 0 0' });
+    expect(parseRequest(message)).toEqual(message);
+  });
+
   it.each([
     [null, 'request must be an object, got null'],
+    [build({ kind: 'mesh', name: 'part.obj' }), 'request.spec.obj must be a string, got undefined'],
     [[1], 'request must be an object, got an array'],
     [{ id: '1', type: 'spectrum' }, 'request.id must be an integer, got "1"'],
     [{ id: 1.5, type: 'spectrum' }, 'request.id must be an integer, got 1.5'],
     [{ id: { value: 1 }, type: 'spectrum' }, 'request.id must be an integer, got an object'],
     [{ id: 1, type: 'toString' }, 'request.type must be "build", "distance" or "spectrum"'],
-    [build({ kind: 'torus' }), 'request.spec.kind must be plane, bump, saddle, cap or cone'],
+    [build({ kind: 'torus' }), 'request.spec.kind must be plane, bump, saddle, cap, cone or mesh'],
     [build('bump'), 'request.spec must be an object, got "bump"'],
     [build({ ...small('bump'), resolution: '8' }), 'request.spec.resolution must be a number'],
     [build(bumpWithoutHeight), 'request.spec.height must be a number, got undefined'],
