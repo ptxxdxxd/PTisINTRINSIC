@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { CsrMatrix } from '../../src/core/index.ts';
 import { dense } from '../support/linear-algebra.ts';
@@ -19,13 +19,13 @@ describe('CsrMatrix', () => {
     expect(Array.from(m.diagonal())).toEqual([0, 0, 0]);
   });
 
-  it('multiplies like the dense matrix it stores', () => {
+  it('multiplies like the dense matrix it stores', async () => {
     const triplet = fc.tuple(
       fc.integer({ min: 0, max: 7 }),
       fc.integer({ min: 0, max: 5 }),
       fc.double({ min: -10, max: 10, noNaN: true }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(triplet, { maxLength: 60 }),
         fc.array(fc.double({ min: -10, max: 10, noNaN: true }), { minLength: 6, maxLength: 6 }),

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   HeatMethod,
@@ -145,8 +145,8 @@ describe('HeatMethod', () => {
     expect(errors(better, exact).max).toBeLessThan(0.06);
   });
 
-  it('is exactly zero at a single source and finite everywhere', () => {
-    fc.assert(
+  it('is exactly zero at a single source and finite everywhere', async () => {
+    await fc.assert(
       fc.property(fc.oneof(randomOpenSurface, randomSphere), fc.nat(), (m, pick) => {
         const source = pick % m.mesh.vertexCount;
         const d = new HeatMethod(m.mesh, m.lengths).distance([source]);

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   MeshError,
@@ -55,7 +55,7 @@ describe('TriangleMesh topology', () => {
     expect(loops.sort((x, y) => x - y)).toEqual([8, 16]);
   });
 
-  it('keeps the halfedge invariants on every surface', () => {
+  it('keeps the halfedge invariants on every surface', async () => {
     const surfaces = fc.oneof(
       fc.integer({ min: 1, max: 8 }).map((n) => plane({ resolution: n }).mesh),
       fc
@@ -65,7 +65,7 @@ describe('TriangleMesh topology', () => {
         .tuple(fc.integer({ min: 3, max: 8 }), fc.integer({ min: 3, max: 8 }))
         .map(([a, b]) => torus(2, 0.5, a, b).mesh),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(surfaces, (mesh) => {
         const halfedges = 3 * mesh.faceCount;
         let fanTotal = 0;

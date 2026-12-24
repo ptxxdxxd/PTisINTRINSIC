@@ -114,8 +114,8 @@ export function useComputation(field: FieldId) {
     /** The kind of surface on screen, which lags the controls while a new one computes. */
     shownKind: result?.job.spec.kind ?? job.spec.kind,
     sources,
-    distance: distance !== null && distance.built === built ? distance.values : null,
-    spectrum: spectrum !== null && spectrum.built === built ? spectrum.data : null,
+    distance: built !== null && distance?.built === built ? distance.values : null,
+    spectrum: built !== null && spectrum?.built === built ? spectrum.data : null,
     spectrumBusy,
     startJob,
     measureFrom,

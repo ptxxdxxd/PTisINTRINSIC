@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   angleSums,
@@ -36,20 +36,20 @@ describe('discrete Gauss–Bonnet', () => {
     expect(Math.abs(residual), metric.label).toBeLessThanOrEqual(1e-10);
   };
 
-  it('holds on the library surfaces (χ = 1)', () => {
-    fc.assert(fc.property(randomOpenSurface, holds), { numRuns: 200 });
+  it('holds on the library surfaces (χ = 1)', async () => {
+    await fc.assert(fc.property(randomOpenSurface, holds), { numRuns: 200 });
   });
 
-  it('holds on closed spheres (χ = 2)', () => {
-    fc.assert(fc.property(randomSphere, holds), { numRuns: 150 });
+  it('holds on closed spheres (χ = 2)', async () => {
+    await fc.assert(fc.property(randomSphere, holds), { numRuns: 150 });
   });
 
-  it('holds on tori (χ = 0)', () => {
-    fc.assert(fc.property(randomTorus, holds), { numRuns: 100 });
+  it('holds on tori (χ = 0)', async () => {
+    await fc.assert(fc.property(randomTorus, holds), { numRuns: 100 });
   });
 
-  it('holds for metrics that come from no embedding', () => {
-    fc.assert(fc.property(randomIntrinsicMetric, holds), { numRuns: 100 });
+  it('holds for metrics that come from no embedding', async () => {
+    await fc.assert(fc.property(randomIntrinsicMetric, holds), { numRuns: 100 });
   });
 });
 
@@ -65,8 +65,8 @@ describe('vertex curvature', () => {
     }
   });
 
-  it('puts the whole deficit of a cone at its apex', () => {
-    fc.assert(
+  it('puts the whole deficit of a cone at its apex', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0.01, max: 2 * Math.PI - 0.01, noNaN: true }),
         fc.integer({ min: 2, max: 12 }),

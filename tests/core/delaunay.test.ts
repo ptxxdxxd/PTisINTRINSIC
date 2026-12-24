@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   DELAUNAY_TOLERANCE,
@@ -76,12 +76,12 @@ describe('TriangleMesh.flipEdge', () => {
     expect(edgePairs(mesh).size).toBeLessThan(mesh.edgeCount);
   });
 
-  it('keeps the mesh valid through any sequence of flips', () => {
+  it('keeps the mesh valid through any sequence of flips', async () => {
     const meshes = fc.oneof(
       fc.integer({ min: 1, max: 8 }).map((n) => plane({ resolution: n }).mesh),
       fc.integer({ min: 2, max: 5 }).map((n) => ellipsoid(n, n + 1, [1, 1, 1]).mesh),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(meshes, fc.array(fc.nat(), { maxLength: 60 }), (input, picks) => {
         const mesh = input.clone();
         for (const pick of picks) {
@@ -119,8 +119,8 @@ describe('intrinsicDelaunay', () => {
       .map((o) => ({ label: 'steep bump', ...gaussianBump(o) })),
   );
 
-  it('makes every interior edge Delaunay without changing the surface', () => {
-    fc.assert(
+  it('makes every interior edge Delaunay without changing the surface', async () => {
+    await fc.assert(
       fc.property(nonDelaunaySurface, ({ mesh, lengths }) => {
         const before = { mesh: mesh.clone(), lengths: lengths.slice() };
         const result = intrinsicDelaunay(mesh, lengths);

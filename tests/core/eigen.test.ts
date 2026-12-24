@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { symmetricEigen } from '../../src/core/index.ts';
 
@@ -46,8 +46,8 @@ function symmetric(n: number, entry: (i: number, j: number) => number): Float64A
 }
 
 describe('symmetricEigen', () => {
-  it('diagonalizes random symmetric matrices', () => {
-    fc.assert(
+  it('diagonalizes random symmetric matrices', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 40 }).chain((n) =>
           fc.tuple(

@@ -75,7 +75,7 @@ interface Stage {
   readonly material: THREE.ShaderMaterial;
   readonly surface: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly wires: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
-  readonly markers: THREE.Group;
+  readonly markers: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[];
   readonly ramps: Record<ColorMapName, THREE.DataTexture>;
   radius: number;
   /** Camera distance at which the surface's bounding sphere just fits the canvas. */
@@ -125,8 +125,7 @@ function createStage(canvas: HTMLCanvasElement): Stage {
     new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({ color: 0x101418, transparent: true, opacity: 0.28 }),
   );
-  const markers = new THREE.Group();
-  scene.add(surface, wires, markers);
+  scene.add(surface, wires);
 
   const stage: Stage = {
     renderer,
@@ -136,7 +135,7 @@ function createStage(canvas: HTMLCanvasElement): Stage {
     material,
     surface,
     wires,
-    markers,
+    markers: [],
     ramps,
     radius: 1,
     fit: 1,
@@ -178,11 +177,10 @@ function disposeStage(stage: Stage): void {
 }
 
 function clearMarkers(stage: Stage): void {
-  for (const child of [...stage.markers.children]) {
-    const marker = child as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+  for (const marker of stage.markers.splice(0)) {
     marker.geometry.dispose();
     marker.material.dispose();
-    stage.markers.remove(marker);
+    stage.scene.remove(marker);
   }
 }
 
@@ -353,7 +351,8 @@ export function Viewport(props: ViewportProps) {
         new THREE.MeshBasicMaterial({ color }),
       );
       marker.position.fromArray(drawing.positions, 3 * vertex);
-      stage.markers.add(marker);
+      stage.markers.push(marker);
+      stage.scene.add(marker);
     };
     for (const v of sources) place(v, 0x0b0e11, 1.25);
     if (selected !== null) place(selected, 0xffffff, 0.9);

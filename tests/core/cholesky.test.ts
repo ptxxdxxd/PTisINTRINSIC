@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   CsrMatrix,
@@ -79,8 +79,8 @@ function shuffle(n: number, seed: number): Int32Array {
 }
 
 describe('reverseCuthillMcKee', () => {
-  it('returns a permutation, also for disconnected graphs', () => {
-    fc.assert(
+  it('returns a permutation, also for disconnected graphs', async () => {
+    await fc.assert(
       fc.property(positiveDefinite, (a) => {
         const order = reverseCuthillMcKee(a);
         expect(Array.from(order).sort((x, y) => x - y)).toEqual(
@@ -169,8 +169,8 @@ describe('SparseCholesky', () => {
     expect(solver.size).toBe(2);
   });
 
-  it('solves random positive definite systems to rounding error', () => {
-    fc.assert(
+  it('solves random positive definite systems to rounding error', async () => {
+    await fc.assert(
       fc.property(positiveDefinite, fc.integer({ min: 0, max: 2 ** 31 }), (a, seed) => {
         const random = mulberry32(seed);
         const expected = Float64Array.from({ length: a.rows }, () => 2 * random() - 1);
@@ -201,10 +201,10 @@ describe('SparseCholesky', () => {
     expect(u[n - 1]).toBeLessThan(1e-30);
   });
 
-  it('rejects a matrix with one off-diagonal entry changed, wherever the ordering puts it', () => {
+  it('rejects a matrix with one off-diagonal entry changed, wherever the ordering puts it', async () => {
     // Only one triangle is factored, so an unchecked asymmetry would be
     // solved as a different, symmetric system without any error.
-    fc.assert(
+    await fc.assert(
       fc.property(positiveDefinite, fc.nat(), fc.boolean(), (a, pick, remove) => {
         // A stored zero is the same matrix with or without it, and −0.5 is the
         // one value the change below maps to itself.

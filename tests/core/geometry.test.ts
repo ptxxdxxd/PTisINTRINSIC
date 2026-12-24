@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   TriangleMesh,
@@ -53,8 +53,8 @@ describe('areas and angles', () => {
     }
   });
 
-  it('gives every face an angle sum of π', () => {
-    fc.assert(
+  it('gives every face an angle sum of π', async () => {
+    await fc.assert(
       fc.property(fc.oneof(randomOpenSurface, randomIntrinsicMetric), ({ mesh, lengths }) => {
         const angles = cornerAngles(mesh, lengths);
         for (let f = 0; f < mesh.faceCount; f++) {
@@ -75,8 +75,8 @@ describe('areas and angles', () => {
 
   it.each(['barycentric', 'mixed'] as const)(
     'partitions the surface area among vertices (%s)',
-    (scheme) => {
-      fc.assert(
+    async (scheme) => {
+      await fc.assert(
         fc.property(fc.oneof(randomOpenSurface, randomIntrinsicMetric), ({ mesh, lengths }) => {
           const total = compensatedSum(faceAreas(mesh, lengths));
           const areas = vertexAreas(mesh, lengths, scheme);

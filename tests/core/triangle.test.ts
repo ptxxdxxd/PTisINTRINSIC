@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { cosineNumerator, triangleAngle, triangleArea } from '../../src/core/triangle.ts';
 
@@ -24,8 +24,8 @@ describe('triangleArea', () => {
     expect(() => triangleArea(a, b, c)).toThrow(RangeError);
   });
 
-  it('does not depend on the order of the sides', () => {
-    fc.assert(
+  it('does not depend on the order of the sides', async () => {
+    await fc.assert(
       fc.property(validTriangle(), ([a, b, c]) => {
         const area = triangleArea(a, b, c);
         expect(triangleArea(b, c, a)).toBe(area);
@@ -35,10 +35,10 @@ describe('triangleArea', () => {
     );
   });
 
-  it('scales exactly by 4^k when every side is scaled by 2^k', () => {
+  it('scales exactly by 4^k when every side is scaled by 2^k', async () => {
     // Multiplying by a power of two is exact in binary floating point, so the
     // scaled computation performs the same roundings and the identity is exact.
-    fc.assert(
+    await fc.assert(
       fc.property(validTriangle(), fc.integer({ min: -20, max: 20 }), ([a, b, c], k) => {
         const s = 2 ** k;
         expect(triangleArea(s * a, s * b, s * c)).toBe(4 ** k * triangleArea(a, b, c));
@@ -46,10 +46,10 @@ describe('triangleArea', () => {
     );
   });
 
-  it('agrees with the cross-product area of triangles built from points', () => {
+  it('agrees with the cross-product area of triangles built from points', async () => {
     const coordinate = fc.double({ min: -1, max: 1, noNaN: true });
     const point = fc.tuple(coordinate, coordinate);
-    fc.assert(
+    await fc.assert(
       fc.property(point, point, point, (p, q, r) => {
         const crossArea =
           0.5 * Math.abs((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1]));
@@ -80,16 +80,16 @@ describe('triangleAngle', () => {
     expect(triangleAngle(1, 2, 3)).toBe(0);
   });
 
-  it('is symmetric in the two adjacent sides', () => {
-    fc.assert(
+  it('is symmetric in the two adjacent sides', async () => {
+    await fc.assert(
       fc.property(validTriangle(), ([a, b, c]) => {
         expect(triangleAngle(c, a, b)).toBe(triangleAngle(c, b, a));
       }),
     );
   });
 
-  it('gives three angles that sum to π', () => {
-    fc.assert(
+  it('gives three angles that sum to π', async () => {
+    await fc.assert(
       fc.property(validTriangle(), ([a, b, c]) => {
         const sum = triangleAngle(a, b, c) + triangleAngle(b, c, a) + triangleAngle(c, a, b);
         expect(Math.abs(sum - Math.PI)).toBeLessThanOrEqual(4 * Number.EPSILON * Math.PI);
@@ -97,10 +97,10 @@ describe('triangleAngle', () => {
     );
   });
 
-  it('agrees with atan2 of the cross and dot products for triangles built from points', () => {
+  it('agrees with atan2 of the cross and dot products for triangles built from points', async () => {
     const coordinate = fc.double({ min: -1, max: 1, noNaN: true });
     const point = fc.tuple(coordinate, coordinate);
-    fc.assert(
+    await fc.assert(
       fc.property(point, point, point, (p, q, r) => {
         const u = [q[0] - p[0], q[1] - p[1]] as const;
         const w = [r[0] - p[0], r[1] - p[1]] as const;

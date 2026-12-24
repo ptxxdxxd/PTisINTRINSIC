@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { CsrMatrix, conjugateGradient, mulberry32 } from '../../src/core/index.ts';
 
@@ -59,8 +59,8 @@ describe('conjugateGradient', () => {
     for (let i = 0; i < n; i++) expect(result.x[i]).toBeCloseTo(exact[i], 10);
   });
 
-  it('reaches the requested residual on random SPD systems', () => {
-    fc.assert(
+  it('reaches the requested residual on random SPD systems', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 80 }), fc.integer(), (n, seed) => {
         const a = randomSpd(n, seed);
         const random = mulberry32(seed ^ 0x9e3779b9);

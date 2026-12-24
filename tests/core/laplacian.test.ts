@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   TriangleMesh,
@@ -26,8 +26,8 @@ describe('cotan Laplacian', () => {
     for (const w of weights) expect(w).toBeCloseTo(1 / (2 * Math.sqrt(3)), 15);
   });
 
-  it('is symmetric, annihilates constants and is positive semidefinite', () => {
-    fc.assert(
+  it('is symmetric, annihilates constants and is positive semidefinite', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(randomOpenSurface, randomIntrinsicMetric),
         fc.integer(),
@@ -52,8 +52,8 @@ describe('cotan Laplacian', () => {
     );
   });
 
-  it('reproduces linear functions on flat meshes (linear precision)', () => {
-    fc.assert(
+  it('reproduces linear functions on flat meshes (linear precision)', async () => {
+    await fc.assert(
       fc.property(flatMesh, coefficient, coefficient, coefficient, (s, a, b, c) => {
         const u = Float64Array.from(
           { length: s.mesh.vertexCount },
@@ -67,10 +67,10 @@ describe('cotan Laplacian', () => {
     );
   });
 
-  it('measures the Dirichlet energy of a linear function exactly', () => {
+  it('measures the Dirichlet energy of a linear function exactly', async () => {
     // u = ax + by on the square [-1, 1]²: ∫|∇u|² = 4(a² + b²), and uᵀLu is
     // exactly the Dirichlet energy of the piecewise-linear interpolant.
-    fc.assert(
+    await fc.assert(
       fc.property(flatMesh, coefficient, coefficient, (s, a, b) => {
         const u = Float64Array.from(
           { length: s.mesh.vertexCount },
