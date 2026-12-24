@@ -91,8 +91,8 @@
   },
   {
     "file": "src/core/spectrum.ts",
-    "find": "    scale[i] = 1 / Math.sqrt(mass[i]);",
-    "replace": "    scale[i] = 1 / mass[i];",
+    "find": "    return 1 / Math.sqrt(m);",
+    "replace": "    return 1 / m;",
     "label": "mass scaling without square root"
   },
   {
@@ -364,8 +364,8 @@
   },
   {
     "file": "src/app/model.ts",
-    "find": "      vertexAreas(mesh, lengths, 'barycentric'),",
-    "replace": "      vertexAreas(mesh, lengths, 'mixed'),",
+    "find": "    const mass = vertexAreas(mesh, lengths, 'barycentric');",
+    "replace": "    const mass = vertexAreas(mesh, lengths, 'mixed');",
     "label": "app: spectrum with mixed instead of barycentric mass"
   },
   {
@@ -379,5 +379,89 @@
     "find": "  return Math.abs(b - a) <= Math.abs(c - a) ? c * c + (b - a) * (b + a) : b * b + (c - a) * (c + a);",
     "replace": "  return b * b + c * c - a * a;",
     "label": "triangle: law-of-cosines numerator in its cancelling form"
+  },
+  {
+    "file": "src/core/lowest-spectrum.ts",
+    "find": "    if (found !== present) {",
+    "replace": "    if (false) {",
+    "label": "lanczos: inertia count ignored"
+  },
+  {
+    "file": "src/core/lowest-spectrum.ts",
+    "find": "    const mu = last - COUNT_MARGIN * (last + shift);",
+    "replace": "    const mu = last / 2;",
+    "label": "lanczos: count checked at half the last eigenvalue"
+  },
+  {
+    "file": "src/core/lowest-spectrum.ts",
+    "find": "    for (let pass = 0; pass < 2; pass++) {",
+    "replace": "    for (let pass = 0; pass < 0; pass++) {",
+    "label": "lanczos: basis not orthogonalized"
+  },
+  {
+    "file": "src/core/lowest-spectrum.ts",
+    "find": "    for (let pass = 0; pass < 2; pass++) {",
+    "replace": "    for (let pass = 0; pass < 1; pass++) {",
+    "label": "lanczos: basis orthogonalized once"
+  },
+  {
+    "file": "src/core/lowest-spectrum.ts",
+    "find": "      for (let i = 0; i < n; i++) phi[i] *= scale[i];\n",
+    "replace": "",
+    "label": "lanczos: eigenvectors not mapped back by M^-1/2"
+  },
+  {
+    "file": "src/core/lowest-spectrum.ts",
+    "find": "const TOLERANCE = 1e-10;",
+    "replace": "const TOLERANCE = 1e-3;",
+    "label": "lanczos: loose convergence test"
+  },
+  {
+    "file": "src/core/lowest-spectrum.ts",
+    "find": "for (let row = m; row < m + BLOCK; row++)",
+    "replace": "for (let row = m; row < m; row++)",
+    "label": "lanczos: residual always zero"
+  },
+  {
+    "file": "src/core/lowest-spectrum.ts",
+    "find": "(_, k) => 1 / ritz.values[m - 1 - k] - shift",
+    "replace": "(_, k) => 1 / ritz.values[m - 1 - k]",
+    "label": "lanczos: shift not taken off"
+  },
+  {
+    "file": "src/core/lowest-spectrum.ts",
+    "find": "    candidate = randomVector();",
+    "replace": "    throw new Error('no direction left');",
+    "label": "lanczos: used-up Krylov space not refilled"
+  },
+  {
+    "file": "src/core/cholesky.ts",
+    "find": "    if (pivot < 0) negative++;",
+    "replace": "    if (pivot > 0) negative++;",
+    "label": "inertia: positive pivots counted"
+  },
+  {
+    "file": "src/core/obj.ts",
+    "find": "written < 0 ? vertexCount + written : written - 1",
+    "replace": "written < 0 ? vertexCount + written - 1 : written - 1",
+    "label": "obj: negative index off by one"
+  },
+  {
+    "file": "src/core/obj.ts",
+    "find": "faces.push(corners[0], corners[c - 1], corners[c]);",
+    "replace": "faces.push(corners[0], corners[c], corners[c - 1]);",
+    "label": "obj: faces turned inside out"
+  },
+  {
+    "file": "src/core/obj.ts",
+    "find": "split('#', 1)[0]",
+    "replace": "split('\\n', 1)[0]",
+    "label": "obj: trailing comments read as data"
+  },
+  {
+    "file": "src/app/model.ts",
+    "find": "Math.max(resolved, 12 / values[values.length - 1])",
+    "replace": "resolved",
+    "label": "app: partial heat trace drawn where it is cut off"
   }
 ]
