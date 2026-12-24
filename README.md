@@ -8,6 +8,8 @@ number on screen is computed in your browser. The methods are tested against clo
 and against established libraries; [docs/results.md](docs/results.md) says which is checked
 against what, and how closely they agree.
 
+Open it at <https://ptxxdxxd.github.io/PTisINTRINSIC/>.
+
 ![A cow model coloured by geodesic distance from a vertex behind its ear, with contour lines](docs/screenshot-spot.png)
 
 ## What it computes
