@@ -387,7 +387,56 @@ function main(): void {
   });
 
   const { needles, meshes, largeSpectra, geodesics } = agreement;
-  const summary = [
+  const summary = table(
+    ['Quantity', 'Compared with', 'Result'],
+    [
+      [`Sum of angle defects, ${count(gb.meshes)} random meshes`, '2πχ', `within ${sci(gb.worst)}`],
+      ['Curvature, regular grid', 'exact', `error falls at order ${orders(regular)}`],
+      [
+        'Curvature, 15% jitter',
+        'exact',
+        `error ${jitterStalls ? 'stops falling' : 'still falls'}, ${sci(jittered[3])} at ${resolutions[3]} cells per side`,
+      ],
+      ['Cotan stiffness matrix', 'libigl', `within ${sci(meshes.stiffnessVsLibigl)}`],
+      [
+        `Delaunay flips, ${count(sweep.runs)} random bumps`,
+        'the Delaunay condition',
+        `${sweep.short} stop short`,
+      ],
+      ['First ten eigenvalues, unit square', 'exact', `error falls at order ${span(eigenOrders)}`],
+      [
+        `Full spectrum, ${meshes.meshes} meshes`,
+        'LAPACK',
+        `within ${sci(meshes.eigenvaluesVsLapack)}`,
+      ],
+      [
+        `64 lowest eigenvalues, ${largeSpectra.meshes} larger meshes`,
+        'ARPACK',
+        `within ${sci(largeSpectra.eigenvaluesVsArpack)}`,
+      ],
+      [
+        'Distance from a cone apex or a sphere pole',
+        'exact',
+        `error falls at order ${orders(cones.map((c) => c.max))} (cone), ${orders(spheres.map((c) => c.max))} (sphere)`,
+      ],
+      [
+        'Distance from any other vertex',
+        'exact',
+        `error falls at order ${orders(conesOffAxis.map((c) => c.max))} (cone), ${orders(spheresOffAxis.map((c) => c.max))} (sphere)`,
+      ],
+      [
+        'Distance',
+        'potpourri3d',
+        `within ${sci(geodesics.vsPotpourri3dLargest)}, for a known reason`,
+      ],
+      [
+        `Area and angles, ${needles.triangles} thin triangles`,
+        '80-digit arithmetic',
+        `within ${fixed(Math.max(needles.kahanAreaRoundoffs, needles.kahanAngleRoundoffs))} units of roundoff`,
+      ],
+    ],
+  );
+  const details = [
     `- **Gauss–Bonnet.** The angle defects sum to 2πχ within ${sci(gb.worst)} on ${count(gb.meshes)} random meshes (discs, spheres and tori, before and after edge flips). This checks the connectivity and each triangle's angle sum; the individual angles are checked against libigl and mpmath below.`,
     `- **Curvature.** On a regular grid the pointwise error falls at order ${orders(regular)} (${regular.map(sci).join(', ')} at ${resolutions.join(', ')} cells per side). With 15% vertex jitter it ${jitterStalls ? 'stops falling' : 'still falls'} (${jittered.map(sci).join(', ')}); angle defects are known to converge pointwise only on regular meshes. A cone's apex defect is right to ${sci(apex)}.`,
     `- **Intrinsic Delaunay.** Of ${count(sweep.runs)} random bumps, ${sweep.short} stop short of Delaunay; ${sweep.nonSimplicial} of the ${count(sweep.runs)} need parallel edges or loops to get there. Flipping changes no vertex's curvature by more than ${sci(sweep.curvatureChange)}.`,
@@ -410,8 +459,12 @@ Every number in the README's results section is copied from the summary below. T
 ## Summary
 
 ${SUMMARY_START}
+
 ${summary}
+
 ${SUMMARY_END}
+
+${details}
 
 ## Curvature from angle defects
 
@@ -580,7 +633,7 @@ ${table(
   if (start === -1 || end === -1) throw new Error('README.md has no results markers');
   writeFileSync(
     readmePath,
-    `${readme.slice(0, start)}${SUMMARY_START}\n${summary}\n${readme.slice(end)}`,
+    `${readme.slice(0, start)}${SUMMARY_START}\n\n${summary}\n\n${readme.slice(end)}`,
   );
   // The repository's formatter owns the final layout of both files.
   execFileSync('npx', ['prettier', '--write', 'docs/results.md', 'README.md'], { cwd: root });

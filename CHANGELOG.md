@@ -3,7 +3,7 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 the functions exported by
 `src/core` may change in any minor version.
 
-## 0.1.0 (2026-12-24)
+## 0.1.0 (2026-12-28)
 
 First tagged version. The first six entries were built in November, the rest in December.
 
