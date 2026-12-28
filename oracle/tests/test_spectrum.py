@@ -101,7 +101,7 @@ def test_large_meshes_are_beyond_the_dense_solver() -> None:
 
 def arpack_lowest(case: LargeSpectrum) -> NDArray[np.float64]:
     stiffness, mass = pencil(case)
-    lowest = spla.eigsh(
+    lowest: NDArray[np.float64] = spla.eigsh(
         stiffness.tocsc(),
         k=case.values.size,
         M=mass.tocsc(),
