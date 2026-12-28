@@ -16,6 +16,7 @@ jobs:
   web:
     name: Lint, types, unit tests, build
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +35,7 @@ jobs:
   e2e:
     name: Browser tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +57,7 @@ jobs:
   oracle:
     name: Differential tests (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -94,6 +97,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.repository.has_pages
     needs: [web, e2e, oracle]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write
