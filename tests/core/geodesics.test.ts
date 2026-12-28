@@ -10,7 +10,6 @@ import {
   intrinsicDelaunay,
   plane,
   sphericalCap,
-  type Surface,
 } from '../../src/core/index.ts';
 import { ellipsoid } from '../support/closed-surfaces.ts';
 import { randomOpenSurface, randomSphere } from '../support/random-surfaces.ts';
@@ -268,7 +267,7 @@ describe('HeatMethod', () => {
   });
 
   it('rejects bad sources and disconnected meshes', () => {
-    const s: Surface = plane({ resolution: 2 });
+    const s = plane({ resolution: 2 });
     const solver = new HeatMethod(s.mesh, s.lengths);
     expect(() => solver.distance([])).toThrow(/at least one/);
     for (const bad of [-1, 9, 1.5, NaN]) expect(() => solver.distance([bad])).toThrow(RangeError);
