@@ -80,7 +80,7 @@ Written by `npm run report`. Differences from a library are relative to the larg
 | Delaunay flips, 3,000 random bumps         | the Delaunay condition | 0 stop short                                                    |
 | First ten eigenvalues, unit square         | exact                  | error falls at order 1.98 to 2.04                               |
 | Full spectrum, 7 meshes                    | LAPACK                 | within 1.9e-14                                                  |
-| 64 lowest eigenvalues, 3 larger meshes     | ARPACK                 | within 6.7e-15                                                  |
+| 64 lowest eigenvalues, 3 larger meshes     | ARPACK                 | within 7.4e-15                                                  |
 | Distance from a cone apex or a sphere pole | exact                  | error falls at order 2.00 (cone), 1.98 to 2.00 (sphere)         |
 | Distance from any other vertex             | exact                  | error falls at order 0.67 to 0.98 (cone), 0.47 to 0.83 (sphere) |
 | Distance                                   | potpourri3d            | within 2.0e-5, for a known reason                               |
